@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Hongkong Cosmetics — Fleet Panel</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<style>
+  *{box-sizing:border-box;}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#f2f7f6;color:#173a35;}
+  header{background:#0b5fa5;color:#fff;padding:14px 18px;display:flex;flex-wrap:wrap;align-items:center;gap:10px 22px;}
+  header .hdr-logo{width:42px;height:42px;border-radius:11px;border:2px solid rgba(255,255,255,.85);}
+  header h1{font-size:1.3rem;margin:0;}
+  #connCount{font-size:1.15rem;font-weight:800;background:rgba(255,255,255,.16);padding:5px 14px;border-radius:999px;}
+  #panelMsg{font-size:.95rem;opacity:.9;}
+  #fleetMap{height:52vh;min-height:320px;background:#dfeae8;}
+  #fleetList{max-width:900px;margin:0 auto;padding:14px 14px 30px;}
+  .person{display:flex;gap:12px;align-items:center;background:#fff;border:1px solid #d7e5e2;border-radius:14px;padding:12px 14px;margin-bottom:10px;cursor:pointer;}
+  .person:hover{border-color:#0b5fa5;}
+  .person .ic{font-size:1.7rem;line-height:1;}
+  .person .nm{font-weight:800;font-size:1.08rem;}
+  .person .meta{color:#4c6660;font-size:.95rem;margin-top:2px;}
+  .person .st{margin-inline-start:auto;text-align:end;font-weight:700;}
+  .person .st small{display:block;font-weight:600;color:#4c6660;}
+  .person.off{opacity:.55;}
+  .fleet-marker{font-size:26px;line-height:26px;text-align:center;text-shadow:0 1px 4px rgba(0,0,0,.4);}
+  .fleet-marker.off{filter:grayscale(1);opacity:.5;}
+  .empty-note{text-align:center;color:#4c6660;padding:26px 10px;font-size:1.05rem;}
+</style>
+</head>
+<body>
+<header>
+  <img class="hdr-logo" src="logo.png" alt="HK Cosmetics" />
+  <h1>🚚 Hongkong Cosmetics — Fleet</h1>
+  <div id="connCount">Connected now: 0</div>
+  <div id="panelMsg">Loading…</div>
+</header>
+<div id="fleetMap"></div>
+<div id="fleetList"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+(function(){
+  'use strict';
+  /* HK CONFIG — the company Firebase base. Swap at go-live (README). */
+  var HK_FIREBASE_BASE = 'https://hk-cosmetics-live-default-rtdb.firebaseio.com';
+  /* A person counts as CONNECTED while their fleet node's timestamp
+     is fresh — the phones re-write about every 12 s (60 s heartbeat
+     when standing still), so 90 s of silence means gone. */
+  var CONNECTED_MS = 90000;
+
+  var map = null, markers = {}, lastPeople = [];
+  var elCount = document.getElementById('connCount');
+  var elMsg = document.getElementById('panelMsg');
+  var elList = document.getElementById('fleetList');
+
+  function isConnected(p, now){
+    return !!(p && typeof p.ts === 'number' && (now - p.ts) <= CONNECTED_MS && (now - p.ts) >= -30000);
+  }
+  function agoText(ts, now){
+    if(typeof ts !== 'number') return 'unknown';
+    var s = Math.max(0, Math.round((now - ts) / 1000));
+    if(s < 60) return s + 's ago';
+    var m = Math.round(s / 60);
+    if(m < 60) return m + 'm ago';
+    return Math.round(m / 60) + 'h ago';
+  }
+  function statusOf(p, now){
+    if(!isConnected(p, now)) return { key: 'offline', text: 'Last seen ' + agoText(p && p.ts, now) };
+    if(p.delivering) return { key: 'delivering', text: 'Delivering → ' + (p.nextName || 'next stop') };
+    if(p.moving) return { key: 'free', text: 'Free — moving' };
+    return { key: 'stopped', text: 'Stopped' };
+  }
+  function iconFor(p, connected){
+    var emoji = p.delivering ? '🚚' : (p.role === 'salesman' ? '🧑‍💼' : '📍');
+    return L.divIcon({ className: '', html: '<div class="fleet-marker' + (connected ? '' : ' off') + '">' + emoji + '</div>', iconSize: [30, 30], iconAnchor: [15, 15] });
+  }
+  function ensureMap(){
+    if(map || typeof L === 'undefined') return;
+    map = L.map('fleetMap').setView([25.27, 55.35], 10);
+    L.tileLayer('https://tile.openstreetmap.de/{z}/{x}/{y}.png', {
+      maxZoom: 18,
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors'
+    }).addTo(map);
+  }
+  function focusPerson(p){
+    if(!map || typeof p.lat !== 'number' || typeof p.lng !== 'number') return;
+    try{ map.flyTo([p.lat, p.lng], 16, { duration: 0.6 }); }catch(e){ map.setView([p.lat, p.lng], 16); }
+  }
+
+  function render(people, now){
+    lastPeople = people || [];
+    ensureMap();
+    var connected = 0;
+    var seen = {};
+    lastPeople.forEach(function(p){
+      if(!p || !p.id) return;
+      var conn = isConnected(p, now);
+      if(conn) connected++;
+      if(typeof p.lat === 'number' && typeof p.lng === 'number' && map){
+        seen[p.id] = true;
+        var st = statusOf(p, now);
+        var mk = markers[p.id];
+        if(!mk){
+          mk = L.marker([p.lat, p.lng], { icon: iconFor(p, conn) }).addTo(map);
+          mk.on('click', function(){ focusPerson(p); });
+          markers[p.id] = mk;
+        } else {
+          mk.setLatLng([p.lat, p.lng]);
+          try{ mk.setIcon(iconFor(p, conn)); }catch(e){}
+        }
+        mk.bindPopup('<strong>' + escapeHtml(p.name || p.id) + '</strong><br>' + escapeHtml(st.text));
+      }
+    });
+    Object.keys(markers).forEach(function(id){
+      if(!seen[id]){ try{ map.removeLayer(markers[id]); }catch(e){} delete markers[id]; }
+    });
+    elCount.textContent = 'Connected now: ' + connected;
+    elMsg.textContent = lastPeople.length ? ('Updated ' + new Date(now).toLocaleTimeString()) : 'Nobody has logged in yet.';
+    elList.innerHTML = '';
+    if(!lastPeople.length){
+      var empty = document.createElement('div');
+      empty.className = 'empty-note';
+      empty.textContent = 'No phones yet. When a driver or salesman logs in on the app, he appears here at once.';
+      elList.appendChild(empty);
+      return;
+    }
+    /* Connected first, then by name. */
+    var sorted = lastPeople.slice().sort(function(a, b){
+      var ca = isConnected(a, now) ? 0 : 1, cb = isConnected(b, now) ? 0 : 1;
+      if(ca !== cb) return ca - cb;
+      return String(a.name || '').localeCompare(String(b.name || ''));
+    });
+    sorted.forEach(function(p){
+      var conn = isConnected(p, now);
+      var st = statusOf(p, now);
+      var row = document.createElement('div');
+      row.className = 'person' + (conn ? '' : ' off');
+      row.setAttribute('data-person-id', p.id);
+      var ic = document.createElement('div'); ic.className = 'ic';
+      ic.textContent = p.delivering && conn ? '🚚' : (p.role === 'salesman' ? '🧑‍💼' : '📍');
+      var mid = document.createElement('div');
+      var nm = document.createElement('div'); nm.className = 'nm'; nm.textContent = p.name || p.id;
+      var meta = document.createElement('div'); meta.className = 'meta';
+      meta.textContent = (p.role === 'salesman' ? 'Salesman' : 'Driver') +
+        (p.phone ? ' · ' + p.phone : '') +
+        (typeof p.battery === 'number' ? ' · 🔋 ' + p.battery + '%' : '');
+      mid.appendChild(nm); mid.appendChild(meta);
+      var stBox = document.createElement('div'); stBox.className = 'st';
+      stBox.textContent = st.text;
+      var sub = document.createElement('small');
+      sub.textContent = (p.role === 'salesman')
+        ? (conn ? 'On the road' : '')
+        : ('Delivered today: ' + (typeof p.deliveredToday === 'number' ? p.deliveredToday : 0));
+      stBox.appendChild(sub);
+      row.appendChild(ic); row.appendChild(mid); row.appendChild(stBox);
+      row.addEventListener('click', function(){ focusPerson(p); });
+      elList.appendChild(row);
+    });
+  }
+  function escapeHtml(s){
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  function poll(){
+    if(typeof fetch !== 'function') return Promise.resolve();
+    return fetch(HK_FIREBASE_BASE + '/fleet.json')
+      .then(function(r){ return r.json(); })
+      .then(function(obj){
+        var arr = [];
+        if(obj && typeof obj === 'object'){
+          Object.keys(obj).forEach(function(k){ var p = obj[k]; if(p && typeof p === 'object'){ if(!p.id) p.id = k; arr.push(p); } });
+        }
+        render(arr, Date.now());
+      })
+      .catch(function(){ elMsg.textContent = 'Could not reach the server — retrying…'; });
+  }
+
+  window.HKFleet = {
+    statusOf: statusOf, isConnected: isConnected, agoText: agoText,
+    render: render, pollNow: poll,
+    people: function(){ return lastPeople; },
+    markers: function(){ return markers; }
+  };
+  poll();
+  setInterval(poll, 5000);
+})();
+</script>
+</body>
+</html>
