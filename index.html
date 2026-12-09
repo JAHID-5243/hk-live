@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Hongkong Cosmetics — your delivery is on the way</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<style>
+  *{box-sizing:border-box;}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#eef7f5;color:#2b2b2b;}
+  .wrap{max-width:640px;margin:0 auto;padding:18px 16px 28px;}
+  h1{font-size:1.7rem;line-height:1.25;margin:6px 0 8px;}
+  #vStatus{font-size:1.35rem;font-weight:700;margin:6px 0;}
+  #vSub{font-size:1.15rem;font-weight:600;margin:6px 0;color:#0b5fa5;}
+  #vEta{font-size:1.05rem;margin:6px 0;color:#555;}
+  #vDist{font-size:1.15rem;font-weight:600;margin:6px 0;color:#2b2b2b;}
+  #vLeft{font-size:1.15rem;font-weight:600;margin:6px 0;color:#2b2b2b;}
+  #vRoad{font-size:1.05rem;margin:6px 0;color:#555;min-height:1.2em;}
+  #vCurRoad{font-size:1.1rem;font-weight:600;margin:6px 0;color:#2b2b2b;}
+  #vVia{font-size:1.05rem;margin:6px 0;color:#555;}
+  #vMap{height:56vh;min-height:300px;border-radius:14px;margin-top:12px;background:#e8e4e6;}
+  .big-done{font-size:2rem;text-align:center;padding:38px 10px;line-height:1.4;}
+  .driver-dot{width:20px;height:20px;border-radius:50%;background:#1a73e8;border:3px solid #fff;box-shadow:0 0 8px rgba(0,0,0,.55);}
+  .driver-car{width:34px;height:34px;border-radius:50%;background:#fff;border:3px solid #2563eb;box-shadow:0 0 8px rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;font-size:19px;line-height:1;}
+  .stop-pin{font-size:30px;line-height:30px;text-align:center;text-shadow:0 1px 4px rgba(0,0,0,.4);}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div style="display:flex;align-items:center;gap:10px;">
+    <img src="logo.png" alt="HK Cosmetics" style="width:38px;height:38px;border-radius:10px;" />
+    <div style="font-weight:800;letter-spacing:.04em;color:#0b5fa5;font-size:1rem;">HONGKONG COSMETICS</div>
+  </div>
+  <h1 id="vTitle"></h1>
+  <p id="vStatus"></p>
+  <p id="vSub"></p>
+  <p id="vEta"></p>
+  <p id="vDist"></p>
+  <p id="vLeft"></p>
+  <p id="vRoad"></p>
+  <p id="vCurRoad"></p>
+  <p id="vVia"></p>
+  <div id="vMap" style="display:none;"></div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+(function(){
+  'use strict';
+  var FB_BASE = 'https://hk-cosmetics-live-default-rtdb.firebaseio.com';
+
+  /* Viewer strings — the node carries the driver's app language;
+     bn/en/ar/hi/ml ship here, anything else falls back to English. */
+  var STR = {
+    bn: {
+      offTitle: 'এই link-টি এখন বন্ধ আছে',
+      offText: 'Live location বন্ধ করা হয়েছে, অথবা link-টির মেয়াদ শেষ।',
+      doneTitle: '✅ আপনার delivery পৌঁছে গেছে',
+      delTitle: '🚚 আপনার delivery আসছে',
+      meTitle: '{name} — live location',
+      moving: '🚗 আসছে',
+      stopped: '⏸ দাঁড়িয়ে আছে',
+      ahead: 'আপনার আগে আরও {n} জনের delivery বাকি',
+      youNext: 'আপনারটাই পরের delivery 🎉',
+      eta: 'আনুমানিক আরও {m} মিনিট লাগতে পারে (আন্দাজ)',
+      distLine: '📏 আর {d} বাকি',
+      stopLine: '📦 গন্তব্য: {name}',
+      meNext: '🚚 পরের delivery: {name}',
+      meLeft: '📦 মোট বাকি delivery: {n}টা (পরেরটা সহ)',
+      curRoad: '🛣 এখন এই রাস্তায়: {road}',
+      viaRoad: 'আসছে: {road} দিয়ে'
+    },
+    en: {
+      offTitle: 'This link is closed now',
+      offText: 'Live location has been turned off, or the link has expired.',
+      doneTitle: '✅ Your delivery has arrived',
+      delTitle: '🚚 Your delivery is on its way',
+      meTitle: '{name} — live location',
+      moving: '🚗 On the way',
+      stopped: '⏸ Stopped right now',
+      ahead: '{n} more deliveries before yours',
+      youNext: 'Yours is the next delivery 🎉',
+      eta: 'About {m} more minutes (estimate)',
+      distLine: '📏 {d} to go',
+      stopLine: '📦 Destination: {name}',
+      meNext: '🚚 Next delivery: {name}',
+      meLeft: '📦 Total deliveries left: {n} (including the next one)',
+      curRoad: '🛣 Current road: {road}',
+      viaRoad: 'Coming via: {road}'
+    },
+    ar: {
+      offTitle: 'هذا الرابط مغلق الآن',
+      offText: 'تم إيقاف الموقع المباشر، أو انتهت صلاحية الرابط.',
+      doneTitle: '✅ وصل طلبك',
+      delTitle: '🚚 طلبك في الطريق',
+      meTitle: '{name} — live location',
+      moving: '🚗 قادم',
+      stopped: '⏸ متوقف الآن',
+      ahead: 'تبقّى {n} توصيلات قبل توصيلك',
+      youNext: 'توصيلك هو التالي 🎉',
+      eta: 'حوالي {m} دقائق إضافية (تقدير)',
+      distLine: '📏 تبقّى {d}',
+      stopLine: '📦 الوجهة: {name}',
+      meNext: '🚚 التوصيلة التالية: {name}',
+      meLeft: '📦 إجمالي التوصيلات المتبقية: {n} (تشمل التالية)',
+      curRoad: '🛣 الطريق الحالي: {road}',
+      viaRoad: 'قادم عبر: {road}'
+    },
+    hi: {
+      offTitle: 'यह link अब बंद है',
+      offText: 'Live location बंद कर दिया गया है, या link खत्म हो गया है।',
+      doneTitle: '✅ आपकी delivery पहुँच गई',
+      delTitle: '🚚 आपकी delivery आ रही है',
+      meTitle: '{name} — live location',
+      moving: '🚗 आ रहा है',
+      stopped: '⏸ अभी रुका हुआ है',
+      ahead: 'आपसे पहले और {n} लोगों की delivery बाकी है',
+      youNext: 'अगली delivery आपकी ही है 🎉',
+      eta: 'अनुमानित और {m} मिनट लग सकते हैं (अंदाज़)',
+      distLine: '📏 अभी {d} बाकी',
+      stopLine: '📦 गंतव्य: {name}',
+      meNext: '🚚 अगली delivery: {name}',
+      meLeft: '📦 कुल बची delivery: {n} (अगली वाली समेत)',
+      curRoad: '🛣 अभी इस सड़क पर: {road}',
+      viaRoad: 'आ रहा है: {road} से'
+    },
+    ml: {
+      offTitle: 'ഈ link ഇപ്പോൾ അടച്ചിരിക്കുന്നു',
+      offText: 'Live location ഓഫ് ചെയ്തിരിക്കുന്നു, അല്ലെങ്കിൽ link-ന്റെ കാലാവധി കഴിഞ്ഞു.',
+      doneTitle: '✅ നിങ്ങളുടെ delivery എത്തി',
+      delTitle: '🚚 നിങ്ങളുടെ delivery വരുന്നു',
+      meTitle: '{name} — live location',
+      moving: '🚗 വരുന്നു',
+      stopped: '⏸ ഇപ്പോൾ നിർത്തിയിരിക്കുന്നു',
+      ahead: 'നിങ്ങൾക്ക് മുമ്പ് ഇനി {n} പേരുടെ delivery ബാക്കിയുണ്ട്',
+      youNext: 'അടുത്ത delivery നിങ്ങളുടേതാണ് 🎉',
+      eta: 'ഏകദേശം ഇനി {m} മിനിറ്റ് (ഊഹം)',
+      distLine: '📏 ഇനി {d} ബാക്കി',
+      stopLine: '📦 ലക്ഷ്യസ്ഥാനം: {name}',
+      meNext: '🚚 അടുത്ത delivery: {name}',
+      meLeft: '📦 ആകെ ബാക്കി delivery: {n} (അടുത്തത് ഉൾപ്പെടെ)',
+      curRoad: '🛣 ഇപ്പോൾ ഈ റോഡിൽ: {road}',
+      viaRoad: 'വരുന്നത്: {road} വഴി'
+    }
+  };
+
+  function pickLang(node){
+    var l = node && node.lang;
+    if(l && STR[l]) return l;
+    var nav = (typeof navigator !== 'undefined' && navigator.language) || '';
+    if(nav.indexOf('bn') === 0) return 'bn';
+    return 'en';
+  }
+  function classify(node){
+    if(!node || typeof node !== 'object') return 'off';
+    if(node.done) return 'done';
+    if(node.kind === 'me' || node.kind === 'delivery') return 'live';
+    return 'off';
+  }
+  function moveState(node){
+    return (node && typeof node.speedKmh === 'number' && node.speedKmh >= 3) ? 'moving' : 'stopped';
+  }
+  function fmtT(tpl, vals){
+    var s = String(tpl == null ? '' : tpl);
+    for(var k in vals){ s = s.split('{' + k + '}').join(vals[k]); }
+    return s;
+  }
+  function distM(a, b){
+    var R = 6371000, rad = Math.PI / 180;
+    var dLat = (b.lat - a.lat) * rad, dLng = (b.lng - a.lng) * rad;
+    var s = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+      Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+    return 2 * R * Math.asin(Math.min(1, Math.sqrt(s)));
+  }
+  /* v4.6: human distance — metres under 1 km, else km with 1 decimal. */
+  function fmtDist(m){
+    if(typeof m !== 'number' || isNaN(m) || m < 0) return '';
+    if(m < 1000) return Math.round(m) + ' m';
+    return (m / 1000).toFixed(1) + ' km';
+  }
+  /* v4.6: the LIVE eta — recomputed on every poll from the fresh
+     driver→stop distance and the driver's CURRENT speed while he is
+     moving (the node's etaMins is a plan-time estimate that goes
+     stale as traffic changes). Falls back to the node's etaMins when
+     he is stopped or the distance is unknown; null when neither
+     exists. Always shown with the estimate wording. */
+  function liveEtaMins(node, dMeters){
+    if(typeof dMeters === 'number' && dMeters >= 0 &&
+       node && typeof node.speedKmh === 'number' && node.speedKmh >= 3){
+      var secs = dMeters / (node.speedKmh / 3.6);
+      return Math.max(1, Math.round(secs / 60));
+    }
+    if(node && typeof node.etaMins === 'number' && node.etaMins > 0) return node.etaMins;
+    return null;
+  }
+
+  var el = {
+    title: document.getElementById('vTitle'),
+    status: document.getElementById('vStatus'),
+    sub: document.getElementById('vSub'),
+    eta: document.getElementById('vEta'),
+    dist: document.getElementById('vDist'),
+    left: document.getElementById('vLeft'),
+    road: document.getElementById('vRoad'),
+    curRoad: document.getElementById('vCurRoad'),
+    via: document.getElementById('vVia'),
+    map: document.getElementById('vMap')
+  };
+  var map = null, driverMk = null, stopMk = null, mapFitted = false, lastRoadPos = null;
+  var driverMkCar = false; /* v4.8: is the driver marker currently the delivery car? */
+  var routeLine = null, routeAnchor = null, routeDestKey = null, routeSeq = 0;
+
+  function ensureMap(){
+    if(map || typeof L === 'undefined') return;
+    el.map.style.display = 'block';
+    map = L.map('vMap');
+    L.tileLayer('https://tile.openstreetmap.de/{z}/{x}/{y}.png', {
+      maxZoom: 18,
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors'
+    }).addTo(map);
+  }
+  function driverIcon(hasDest){
+    /* v4.8: whenever this view has a destination (a customer stop,
+       or the personal link mid-run), the driver is a delivery car;
+       the plain personal view keeps the dot. */
+    if(hasDest){
+      return L.divIcon({ className: '', html: '<div class="driver-car">🚚</div>', iconSize: [34, 34], iconAnchor: [17, 17] });
+    }
+    return L.divIcon({ className: '', html: '<div class="driver-dot"></div>', iconSize: [26, 26], iconAnchor: [13, 13] });
+  }
+  function stopIcon(){
+    return L.divIcon({ className: '', html: '<div class="stop-pin">📍</div>', iconSize: [30, 30], iconAnchor: [15, 15] });
+  }
+  function maybeRoad(pos, lang){
+    if(lastRoadPos && distM(pos, lastRoadPos) <= 150) return;
+    lastRoadPos = { lat: pos.lat, lng: pos.lng };
+    if(typeof fetch !== 'function') return;
+    var url = 'https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=' + pos.lat +
+      '&lon=' + pos.lng + '&zoom=17&addressdetails=1&accept-language=' + encodeURIComponent(lang);
+    fetch(url, { headers: { 'Accept': 'application/json' } })
+      .then(function(r){ return r.json(); })
+      .then(function(j){
+        var road = (j && j.address && (j.address.road || j.address.pedestrian || j.address.suburb)) ||
+          (j && j.display_name ? String(j.display_name).split(',')[0] : '');
+        if(road) el.road.textContent = '📍 ' + road;
+      })
+      .catch(function(){ /* road name is a bonus — omit silently */ });
+  }
+
+  /* Route line (food-delivery style): the DRIVING route from the
+     driver to the destination, via the free OSRM demo server. The
+     route is re-fetched ONLY when the driver has moved >100 m from
+     the position the current route was drawn for, or the
+     destination changes — the 5 s poll never hammers OSRM. If OSRM
+     fails or answers nonsense, a straight dashed line is drawn
+     instead: the customer always sees a line. The same refresh also
+     updates the driver's CURRENT road line (from the reverse
+     geocode's road field only) and the "coming via" line (the
+     longest named step of the OSRM route, when it has one). */
+  function destKeyOf(p){ return p.lat.toFixed(6) + ',' + p.lng.toFixed(6); }
+  function setRouteLine(latlngs, dashed){
+    if(!map || typeof L === 'undefined') return;
+    if(routeLine){ try{ map.removeLayer(routeLine); }catch(e){} routeLine = null; }
+    routeLine = L.polyline(latlngs, dashed
+      ? { color: '#2563eb', weight: 5, dashArray: '8 8' }
+      : { color: '#2563eb', weight: 5 }).addTo(map);
+  }
+  function clearRoute(){
+    routeSeq++;
+    if(routeLine && map){ try{ map.removeLayer(routeLine); }catch(e){} }
+    routeLine = null; routeAnchor = null; routeDestKey = null;
+    el.curRoad.textContent = ''; el.via.textContent = '';
+  }
+  function viaRoadOf(j){
+    try{
+      var steps = (j.routes[0].legs && j.routes[0].legs[0] && j.routes[0].legs[0].steps) || [];
+      var best = '', bestD = -1;
+      for(var i = 0; i < steps.length; i++){
+        var nm = (steps[i] && steps[i].name) ? String(steps[i].name).trim() : '';
+        var d = (steps[i] && typeof steps[i].distance === 'number') ? steps[i].distance : 0;
+        if(nm && d > bestD){ best = nm; bestD = d; }
+      }
+      return best;
+    }catch(e){ return ''; }
+  }
+  function safeFetch(url, opts){
+    if(typeof fetch !== 'function') return null;
+    try{
+      var p = opts ? fetch(url, opts) : fetch(url);
+      return (p && typeof p.then === 'function') ? p : null;
+    }catch(e){ return null; }
+  }
+  function refreshRoute(dPos, dest, S, lang){
+    var seq = ++routeSeq;
+    routeAnchor = { lat: dPos.lat, lng: dPos.lng };
+    routeDestKey = destKeyOf(dest);
+    /* Current road — the reverse geocode's road field specifically;
+       the area line above (maybeRoad) keeps its own behaviour. */
+    var rp = safeFetch('https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=' + dPos.lat +
+      '&lon=' + dPos.lng + '&zoom=17&addressdetails=1&accept-language=' + encodeURIComponent(lang),
+      { headers: { 'Accept': 'application/json' } });
+    if(rp){
+      rp.then(function(r){ return r.json(); })
+        .then(function(j){
+          if(seq !== routeSeq) return;
+          var road = (j && j.address && j.address.road) ? String(j.address.road) : '';
+          el.curRoad.textContent = road ? fmtT(S.curRoad, { road: road }) : '';
+        })
+        .catch(function(){ /* current road is a bonus — omit silently */ });
+    }
+    var op = safeFetch('https://router.project-osrm.org/route/v1/driving/' +
+      dPos.lng + ',' + dPos.lat + ';' + dest.lng + ',' + dest.lat +
+      '?overview=full&geometries=geojson&steps=true');
+    if(!op){
+      setRouteLine([[dPos.lat, dPos.lng], [dest.lat, dest.lng]], true);
+      el.via.textContent = '';
+      return;
+    }
+    op.then(function(r){ return r.json(); })
+      .then(function(j){
+        if(seq !== routeSeq) return;
+        var coords = (j && j.code === 'Ok' && j.routes && j.routes[0] && j.routes[0].geometry &&
+          j.routes[0].geometry.coordinates) || null;
+        if(coords && coords.length > 1){
+          var pts = [];
+          for(var i = 0; i < coords.length; i++) pts.push([coords[i][1], coords[i][0]]);
+          setRouteLine(pts, false);
+          var via = viaRoadOf(j);
+          el.via.textContent = via ? fmtT(S.viaRoad, { road: via }) : '';
+        } else {
+          setRouteLine([[dPos.lat, dPos.lng], [dest.lat, dest.lng]], true);
+          el.via.textContent = '';
+        }
+      })
+      .catch(function(){
+        if(seq !== routeSeq) return;
+        setRouteLine([[dPos.lat, dPos.lng], [dest.lat, dest.lng]], true);
+        el.via.textContent = '';
+      });
+  }
+  function maybeRoute(dPos, dest, S, lang){
+    if(routeAnchor && routeDestKey === destKeyOf(dest) && distM(dPos, routeAnchor) <= 100) return;
+    refreshRoute(dPos, dest, S, lang);
+  }
+
+  function render(node){
+    var lang = pickLang(node);
+    var S = STR[lang];
+    document.documentElement.lang = lang;
+    document.documentElement.dir = (lang === 'ar') ? 'rtl' : 'ltr';
+    var state = classify(node);
+    if(state === 'off'){
+      el.title.textContent = S.offTitle;
+      el.title.className = '';
+      el.status.textContent = S.offText;
+      el.sub.textContent = ''; el.eta.textContent = ''; el.dist.textContent = ''; el.left.textContent = ''; el.road.textContent = '';
+      el.map.style.display = 'none';
+      clearRoute();
+      return;
+    }
+    if(state === 'done'){
+      el.title.textContent = S.doneTitle;
+      el.title.className = 'big-done';
+      el.status.textContent = node.stopName ? fmtT(S.stopLine, { name: node.stopName }) : '';
+      el.sub.textContent = ''; el.eta.textContent = ''; el.dist.textContent = ''; el.left.textContent = ''; el.road.textContent = '';
+      el.map.style.display = 'none';
+      clearRoute();
+      return;
+    }
+    /* live */
+    el.title.className = '';
+    var isDel = node.kind === 'delivery';
+    var dLat = isDel ? node.driverLat : node.lat, dLng = isDel ? node.driverLng : node.lng;
+    el.title.textContent = isDel ? S.delTitle : fmtT(S.meTitle, { name: node.name || 'HK Cosmetics' });
+    el.status.textContent = (moveState(node) === 'moving') ? S.moving : S.stopped;
+    if(isDel){
+      el.sub.textContent = (typeof node.ahead === 'number')
+        ? (node.ahead === 0 ? S.youNext : fmtT(S.ahead, { n: node.ahead }))
+        : '';
+      /* v4.6: live distance + live ETA, recomputed on every poll
+         from the node's fresh driver position — the customer watches
+         the remaining distance shrink as the driver approaches. */
+      var dMeters = null;
+      if(typeof dLat === 'number' && typeof dLng === 'number' &&
+         typeof node.stopLat === 'number' && typeof node.stopLng === 'number'){
+        dMeters = distM({ lat: dLat, lng: dLng }, { lat: node.stopLat, lng: node.stopLng });
+      }
+      el.dist.textContent = (dMeters != null) ? fmtT(S.distLine, { d: fmtDist(dMeters) }) : '';
+      var etaLive = liveEtaMins(node, dMeters);
+      el.eta.textContent = (etaLive != null) ? fmtT(S.eta, { m: etaLive }) : '';
+      el.left.textContent = '';
+    } else if(typeof node.nextLat === 'number' && typeof node.nextLng === 'number' &&
+              typeof dLat === 'number' && typeof dLng === 'number'){
+      /* v4.7: personal link DURING a run — the node also carries
+         the next stop, so the same delivery picture as a customer
+         link appears under the status line: next stop, live
+         distance to it, live ETA (the node's plan field here is
+         etaMin, not etaMins — liveEtaMins gets it under its usual
+         name), and how many deliveries are left in the run, the
+         next one included (meLeft says so, in every language). */
+      el.sub.textContent = node.nextName ? fmtT(S.meNext, { name: node.nextName }) : '';
+      var mMeters = distM({ lat: dLat, lng: dLng }, { lat: node.nextLat, lng: node.nextLng });
+      el.dist.textContent = fmtT(S.distLine, { d: fmtDist(mMeters) });
+      var mEta = liveEtaMins({
+        speedKmh: node.speedKmh,
+        etaMins: (typeof node.etaMins === 'number') ? node.etaMins : node.etaMin
+      }, mMeters);
+      el.eta.textContent = (mEta != null) ? fmtT(S.eta, { m: mEta }) : '';
+      el.left.textContent = (typeof node.remaining === 'number') ? fmtT(S.meLeft, { n: node.remaining }) : '';
+    } else { el.sub.textContent = ''; el.eta.textContent = ''; el.dist.textContent = ''; el.left.textContent = ''; }
+    if(typeof dLat !== 'number' || typeof dLng !== 'number'){ el.map.style.display = 'none'; return; }
+    ensureMap();
+    if(!map) return;
+    el.map.style.display = 'block';
+    var dPos = { lat: dLat, lng: dLng };
+    var destPos = null;
+    if(isDel && typeof node.stopLat === 'number' && typeof node.stopLng === 'number') destPos = { lat: node.stopLat, lng: node.stopLng };
+    else if(!isDel && typeof node.nextLat === 'number' && typeof node.nextLng === 'number') destPos = { lat: node.nextLat, lng: node.nextLng };
+    var wantCar = !!destPos;
+    if(!driverMk){ driverMk = L.marker([dLat, dLng], { icon: driverIcon(wantCar) }).addTo(map); driverMkCar = wantCar; }
+    else {
+      driverMk.setLatLng([dLat, dLng]);
+      if(wantCar !== driverMkCar){
+        driverMkCar = wantCar;
+        try{ driverMk.setIcon(driverIcon(wantCar)); }catch(e){}
+      }
+    }
+    if(isDel && typeof node.stopLat === 'number' && typeof node.stopLng === 'number'){
+      if(!stopMk){ stopMk = L.marker([node.stopLat, node.stopLng], { icon: stopIcon() }).addTo(map); }
+      else stopMk.setLatLng([node.stopLat, node.stopLng]);
+    }
+    if(!mapFitted){
+      mapFitted = true;
+      if(isDel && typeof node.stopLat === 'number'){
+        try{ map.fitBounds([[dLat, dLng], [node.stopLat, node.stopLng]], { padding: [30, 30] }); }
+        catch(e){ map.setView([dLat, dLng], 14); }
+      } else map.setView([dLat, dLng], 15);
+    }
+    if(destPos) maybeRoute(dPos, destPos, S, lang); else clearRoute();
+    maybeRoad(dPos, lang);
+  }
+
+  var id = null;
+  try{ id = new URLSearchParams(window.location.search).get('id'); }catch(e){ id = null; }
+  function poll(){
+    if(!id){ render(null); return Promise.resolve(); }
+    if(typeof fetch !== 'function'){ render(null); return Promise.resolve(); }
+    /* This page only ever fetches its OWN id — no other customer's
+       node is ever requested or shown. */
+    return fetch(FB_BASE + '/live/' + encodeURIComponent(id) + '.json')
+      .then(function(r){ return r.json(); })
+      .then(function(node){ render(node); })
+      .catch(function(){ /* network hiccup: keep showing the last state */ });
+  }
+
+  window.HKViewer = { classify: classify, moveState: moveState, strings: STR, render: render, pollNow: poll, fmtT: fmtT, pickLang: pickLang, distM: distM, fmtDist: fmtDist, liveEtaMins: liveEtaMins, hasRoute: function(){ return !!routeLine; }, driverCar: function(){ return !!driverMkCar; } };
+  poll();
+  setInterval(poll, 5000);
+})();
+</script>
+</body>
+</html>
