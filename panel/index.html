@@ -12,7 +12,13 @@
   header .hdr-logo{width:42px;height:42px;border-radius:11px;border:2px solid rgba(255,255,255,.85);}
   header h1{font-size:1.3rem;margin:0;}
   #connCount{font-size:1.15rem;font-weight:800;background:rgba(255,255,255,.16);padding:5px 14px;border-radius:999px;}
+  #fleetPins{font-size:1.05rem;font-weight:700;background:rgba(255,255,255,.16);padding:5px 14px;border-radius:999px;}
   #panelMsg{font-size:.95rem;opacity:.9;}
+  #userBox{margin-inline-start:auto;display:flex;align-items:center;gap:10px;font-size:.95rem;}
+  #userEmail{font-weight:700;}
+  #adminUid{font-size:.78rem;color:rgba(255,255,255,.78);}
+  #signOutBtn{background:#fff;color:#0b5fa5;border:none;border-radius:999px;padding:7px 16px;font-weight:800;cursor:pointer;font-size:.95rem;}
+  #signOutBtn:hover{background:#e3effa;}
   #fleetMap{height:52vh;min-height:320px;background:#dfeae8;}
   #fleetList{max-width:900px;margin:0 auto;padding:14px 14px 30px;}
   .person{display:flex;gap:12px;align-items:center;background:#fff;border:1px solid #d7e5e2;border-radius:14px;padding:12px 14px;margin-bottom:10px;cursor:pointer;}
@@ -23,37 +29,201 @@
   .person .st{margin-inline-start:auto;text-align:end;font-weight:700;}
   .person .st small{display:block;font-weight:600;color:#4c6660;}
   .person.off{opacity:.55;}
+  .rm-btn{flex:none;background:#fdf0ef;color:#b03a2e;border:1px solid #e5b6b1;border-radius:999px;padding:6px 13px;font-weight:700;cursor:pointer;font-size:.88rem;}
+  .rm-btn:hover{background:#fbe0dd;}
   .fleet-marker{font-size:26px;line-height:26px;text-align:center;text-shadow:0 1px 4px rgba(0,0,0,.4);}
   .fleet-marker.off{filter:grayscale(1);opacity:.5;}
   .empty-note{text-align:center;color:#4c6660;padding:26px 10px;font-size:1.05rem;}
+  /* ---- GM login card (the ONLY thing visible while signed out) ---- */
+  #loginView{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;background:linear-gradient(160deg,#0b5fa5,#083d6b);}
+  .login-card{background:#fff;border-radius:20px;padding:30px 28px;max-width:380px;width:100%;box-shadow:0 18px 50px rgba(0,0,0,.35);text-align:center;}
+  .login-card img{width:76px;height:76px;border-radius:18px;}
+  .login-card h2{margin:14px 0 2px;font-size:1.35rem;color:#0b3d66;}
+  .login-card .sub{color:#4c6660;margin:0 0 20px;font-size:.98rem;}
+  .login-card label{display:block;text-align:start;font-weight:700;font-size:.92rem;margin:12px 0 5px;color:#173a35;}
+  .login-card input{width:100%;padding:12px;border:1px solid #b9cfd6;border-radius:10px;font-size:1rem;}
+  .login-card button{width:100%;margin-top:20px;padding:13px;border:none;border-radius:10px;background:#0b5fa5;color:#fff;font-weight:800;font-size:1.05rem;cursor:pointer;}
+  .login-card button:hover{background:#083d6b;}
+  #loginError{display:none;color:#b03a2e;font-weight:700;margin-top:14px;font-size:.95rem;}
+  #loginNote{display:none;color:#7a5b00;background:#fdf6e0;border:1px solid #ecd9a0;border-radius:10px;padding:9px 11px;margin-top:14px;font-size:.93rem;}
 </style>
 </head>
 <body>
-<header>
-  <img class="hdr-logo" src="logo.png" alt="HK Cosmetics" />
-  <h1>🚚 Hongkong Cosmetics — Fleet</h1>
-  <div id="connCount">Connected now: 0</div>
-  <div id="panelMsg">Loading…</div>
-</header>
-<div id="fleetMap"></div>
-<div id="fleetList"></div>
+
+<!-- Signed-out view: ONLY this card. No map, no list, no fleet data
+     is fetched until the GM has signed in. -->
+<section id="loginView">
+  <form class="login-card" id="loginForm">
+    <img src="logo.png" alt="HK Cosmetics" />
+    <h2>Hongkong Cosmetics</h2>
+    <p class="sub">Fleet Panel — GM sign in</p>
+    <label for="loginEmail">Email</label>
+    <input id="loginEmail" type="email" autocomplete="username" required />
+    <label for="loginPassword">Password</label>
+    <input id="loginPassword" type="password" autocomplete="current-password" required />
+    <button type="submit" id="loginBtn">Sign in</button>
+    <div id="loginError"></div>
+    <div id="loginNote"></div>
+  </form>
+</section>
+
+<!-- Signed-in view: the fleet itself. -->
+<div id="appView" style="display:none">
+  <header>
+    <img class="hdr-logo" src="logo.png" alt="HK Cosmetics" />
+    <h1>🚚 Hongkong Cosmetics — Fleet</h1>
+    <div id="connCount">Connected now: 0</div>
+    <div id="fleetPins">Pins today: 0</div>
+    <div id="panelMsg">Loading…</div>
+    <div id="userBox"><span id="userEmail"></span><button type="button" id="signOutBtn">Sign out</button><span id="adminUid"></span></div>
+  </header>
+  <div id="fleetMap"></div>
+  <div id="fleetList"></div>
+</div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
 (function(){
   'use strict';
-  /* HK CONFIG — the company Firebase base. Swap at go-live (README). */
+  /* ================= HK CONFIG =================
+     HK_FIREBASE_BASE: the company Realtime Database (already the
+     live project). HK_FIREBASE_WEB_CONFIG: the Firebase WEB APP
+     config for the SAME project — the apiKey is NOT a secret (it
+     only identifies the project to Google), but it must be the real
+     value from Firebase console → Project settings → "Your apps" →
+     Web app, or sign-in cannot start. The real apiKey was filled
+     in from the console on 2026-12-10; nothing is left blank. */
   var HK_FIREBASE_BASE = 'https://hk-cosmetics-live-default-rtdb.firebaseio.com';
+  var HK_FIREBASE_WEB_CONFIG = {
+    apiKey: 'AIzaSyBfkArvHbm6aqDZAjqW8m1R30cAX__upso',
+    authDomain: 'hk-cosmetics-live.firebaseapp.com',
+    databaseURL: HK_FIREBASE_BASE,
+    projectId: 'hk-cosmetics-live'
+  };
   /* A person counts as CONNECTED while their fleet node's timestamp
      is fresh — the phones re-write about every 12 s (60 s heartbeat
      when standing still), so 90 s of silence means gone. */
   var CONNECTED_MS = 90000;
 
   var map = null, markers = {}, lastPeople = [];
+  var elLogin = document.getElementById('loginView');
+  var elApp = document.getElementById('appView');
   var elCount = document.getElementById('connCount');
+  var elPins = document.getElementById('fleetPins');
   var elMsg = document.getElementById('panelMsg');
   var elList = document.getElementById('fleetList');
+  var elEmail = document.getElementById('userEmail');
+  var elUid = document.getElementById('adminUid');
+  var elLoginError = document.getElementById('loginError');
+  var elLoginNote = document.getElementById('loginNote');
 
+  /* ================= auth state =================
+     The panel is LOCKED until the GM signs in with the company
+     Firebase Auth account. While signed out the fleet is never
+     fetched at all; while signed in every fleet read/write carries
+     the GM's ID token (?auth=), and the database rules only accept
+     that token for fleet reads. The token is kept fresh by the SDK
+     and force-refreshed a minute before it expires; a 401 from the
+     database means the session is over -> back to the login card. */
+  var auth = null, idToken = null, signedIn = false;
+  var pollTimer = null, refreshTimer = null, pendingLoginNote = '';
+
+  function showLogin(note){
+    signedIn = false; idToken = null;
+    elUid.textContent = '';
+    if(pollTimer){ clearInterval(pollTimer); pollTimer = null; }
+    if(refreshTimer){ clearTimeout(refreshTimer); refreshTimer = null; }
+    elApp.style.display = 'none';
+    elLogin.style.display = '';
+    if(note){ elLoginNote.textContent = note; elLoginNote.style.display = 'block'; }
+  }
+  function showApp(email, uid){
+    signedIn = true;
+    elLogin.style.display = 'none';
+    elApp.style.display = '';
+    elEmail.textContent = email || '';
+    /* Small muted line so the admin UID can be read/copied from the
+       panel itself — the database rules are bound to this account. */
+    elUid.textContent = uid ? ('Admin UID: ' + uid) : '';
+    elLoginError.style.display = 'none';
+    elLoginNote.style.display = 'none';
+  }
+  function tokenExpMs(tok){
+    try{
+      var part = String(tok).split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+      var claims = JSON.parse(atob(part));
+      return (typeof claims.exp === 'number') ? claims.exp * 1000 : 0;
+    }catch(e){ return 0; }
+  }
+  function setToken(tok){
+    idToken = tok || null;
+    if(refreshTimer){ clearTimeout(refreshTimer); refreshTimer = null; }
+    var exp = idToken ? tokenExpMs(idToken) : 0;
+    if(exp && auth && auth.currentUser){
+      var wait = Math.max(5000, exp - Date.now() - 60000);
+      refreshTimer = setTimeout(function(){
+        if(auth && auth.currentUser){
+          auth.currentUser.getIdToken(true).then(setToken).catch(function(){});
+        }
+      }, wait);
+    }
+  }
+  function expireSession(){
+    pendingLoginNote = 'Your session has expired — please sign in again.';
+    if(auth){ auth.signOut().catch(function(){}); }
+    showLogin(pendingLoginNote);
+    pendingLoginNote = '';
+  }
+  function enterApp(user){
+    user.getIdToken().then(function(tok){
+      setToken(tok);
+      showApp(user.email || '', user.uid || '');
+      poll();
+      if(!pollTimer) pollTimer = setInterval(poll, 5000);
+    }).catch(function(){ expireSession(); });
+  }
+  function initAuth(){
+    if(typeof firebase === 'undefined' || !firebase || typeof firebase.auth !== 'function'){
+      showLogin('');
+      elLoginNote.textContent = 'The sign-in library could not be loaded — check the connection and reload this page.';
+      elLoginNote.style.display = 'block';
+      return;
+    }
+    try{
+      firebase.initializeApp(HK_FIREBASE_WEB_CONFIG);
+      auth = firebase.auth();
+    }catch(e){
+      showLogin('');
+      elLoginNote.textContent = 'Sign-in is not configured yet (missing web config).';
+      elLoginNote.style.display = 'block';
+      return;
+    }
+    auth.onAuthStateChanged(function(user){
+      if(user) enterApp(user);
+      else { var n = pendingLoginNote; pendingLoginNote = ''; showLogin(n); }
+    });
+    if(typeof auth.onIdTokenChanged === 'function'){
+      auth.onIdTokenChanged(function(user){ if(user) user.getIdToken().then(setToken).catch(function(){}); });
+    }
+  }
+  document.getElementById('loginForm').addEventListener('submit', function(ev){
+    ev.preventDefault();
+    elLoginError.style.display = 'none';
+    if(!auth){ return; }
+    var email = document.getElementById('loginEmail').value.trim();
+    var pw = document.getElementById('loginPassword').value;
+    auth.signInWithEmailAndPassword(email, pw).catch(function(err){
+      elLoginError.textContent = (err && err.message) ? err.message : 'Sign-in failed — please try again.';
+      elLoginError.style.display = 'block';
+    });
+  });
+  document.getElementById('signOutBtn').addEventListener('click', function(){
+    if(auth) auth.signOut().catch(function(){});
+  });
+
+  /* ================= fleet view ================= */
   function isConnected(p, now){
     return !!(p && typeof p.ts === 'number' && (now - p.ts) <= CONNECTED_MS && (now - p.ts) >= -30000);
   }
@@ -71,6 +241,11 @@
     if(p.moving) return { key: 'free', text: 'Free — moving' };
     return { key: 'stopped', text: 'Stopped' };
   }
+  function pinsLine(p){
+    return 'Pins today: ' + (typeof p.pinnedToday === 'number' ? p.pinnedToday : 0) +
+      ' · Delivered today: ' + (typeof p.deliveredToday === 'number' ? p.deliveredToday : 0) +
+      ' · Left: ' + (typeof p.remaining === 'number' ? p.remaining : 0);
+  }
   function iconFor(p, connected){
     var emoji = p.delivering ? '🚚' : (p.role === 'salesman' ? '🧑‍💼' : '📍');
     return L.divIcon({ className: '', html: '<div class="fleet-marker' + (connected ? '' : ' off') + '">' + emoji + '</div>', iconSize: [30, 30], iconAnchor: [15, 15] });
@@ -87,14 +262,29 @@
     if(!map || typeof p.lat !== 'number' || typeof p.lng !== 'number') return;
     try{ map.flyTo([p.lat, p.lng], 16, { duration: 0.6 }); }catch(e){ map.setView([p.lat, p.lng], 16); }
   }
+  function removePerson(p){
+    if(!signedIn || !idToken) return;
+    var label = p.name || p.id;
+    if(!window.confirm('Remove ' + label + ' from the panel? This deletes the saved record (e.g. a test phone or an uninstalled app).')) return;
+    fetch(HK_FIREBASE_BASE + '/fleet/' + encodeURIComponent(p.id) + '.json?auth=' + encodeURIComponent(idToken), { method: 'DELETE' })
+      .then(function(r){
+        if(r.status === 401){ expireSession(); return; }
+        if(!r.ok) throw new Error('delete failed');
+        var mk = markers[p.id];
+        if(mk && map){ try{ map.removeLayer(mk); }catch(e){} delete markers[p.id]; }
+        render(lastPeople.filter(function(x){ return x.id !== p.id; }), Date.now());
+      })
+      .catch(function(){ elMsg.textContent = 'Could not remove ' + label + ' — please try again.'; });
+  }
 
   function render(people, now){
     lastPeople = people || [];
     ensureMap();
-    var connected = 0;
+    var connected = 0, pinsTotal = 0;
     var seen = {};
     lastPeople.forEach(function(p){
       if(!p || !p.id) return;
+      pinsTotal += (typeof p.pinnedToday === 'number') ? p.pinnedToday : 0;
       var conn = isConnected(p, now);
       if(conn) connected++;
       if(typeof p.lat === 'number' && typeof p.lng === 'number' && map){
@@ -116,6 +306,7 @@
       if(!seen[id]){ try{ map.removeLayer(markers[id]); }catch(e){} delete markers[id]; }
     });
     elCount.textContent = 'Connected now: ' + connected;
+    elPins.textContent = 'Pins today: ' + pinsTotal;
     elMsg.textContent = lastPeople.length ? ('Updated ' + new Date(now).toLocaleTimeString()) : 'Nobody has logged in yet.';
     elList.innerHTML = '';
     if(!lastPeople.length){
@@ -149,11 +340,13 @@
       var stBox = document.createElement('div'); stBox.className = 'st';
       stBox.textContent = st.text;
       var sub = document.createElement('small');
-      sub.textContent = (p.role === 'salesman')
-        ? (conn ? 'On the road' : '')
-        : ('Delivered today: ' + (typeof p.deliveredToday === 'number' ? p.deliveredToday : 0));
+      sub.textContent = pinsLine(p);
       stBox.appendChild(sub);
-      row.appendChild(ic); row.appendChild(mid); row.appendChild(stBox);
+      var rm = document.createElement('button');
+      rm.type = 'button'; rm.className = 'rm-btn'; rm.textContent = 'Remove';
+      rm.setAttribute('data-remove-id', p.id);
+      rm.addEventListener('click', function(ev){ ev.stopPropagation(); removePerson(p); });
+      row.appendChild(ic); row.appendChild(mid); row.appendChild(stBox); row.appendChild(rm);
       row.addEventListener('click', function(){ focusPerson(p); });
       elList.appendChild(row);
     });
@@ -165,17 +358,21 @@
   }
 
   function poll(){
-    if(typeof fetch !== 'function') return Promise.resolve();
-    return fetch(HK_FIREBASE_BASE + '/fleet.json')
-      .then(function(r){ return r.json(); })
+    if(!signedIn || !idToken || typeof fetch !== 'function') return Promise.resolve();
+    return fetch(HK_FIREBASE_BASE + '/fleet.json?auth=' + encodeURIComponent(idToken))
+      .then(function(r){
+        if(r.status === 401){ expireSession(); return null; }
+        return r.json();
+      })
       .then(function(obj){
+        if(obj === null && !signedIn) return; /* session expired mid-flight */
         var arr = [];
         if(obj && typeof obj === 'object'){
           Object.keys(obj).forEach(function(k){ var p = obj[k]; if(p && typeof p === 'object'){ if(!p.id) p.id = k; arr.push(p); } });
         }
         render(arr, Date.now());
       })
-      .catch(function(){ elMsg.textContent = 'Could not reach the server — retrying…'; });
+      .catch(function(){ if(signedIn) elMsg.textContent = 'Could not reach the server — retrying…'; });
   }
 
   window.HKFleet = {
@@ -184,8 +381,13 @@
     people: function(){ return lastPeople; },
     markers: function(){ return markers; }
   };
-  poll();
-  setInterval(poll, 5000);
+  window.HKPanel = {
+    signedIn: function(){ return signedIn; },
+    email: function(){ return elEmail.textContent; },
+    signOut: function(){ if(auth) return auth.signOut(); return Promise.resolve(); },
+    hasToken: function(){ return !!idToken; }
+  };
+  initAuth();
 })();
 </script>
 </body>
