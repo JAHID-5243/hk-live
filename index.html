@@ -23,6 +23,26 @@
   .driver-dot{width:20px;height:20px;border-radius:50%;background:#1a73e8;border:3px solid #fff;box-shadow:0 0 8px rgba(0,0,0,.55);}
   .driver-car{width:34px;height:34px;border-radius:50%;background:#fff;border:3px solid #2563eb;box-shadow:0 0 8px rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;font-size:19px;line-height:1;}
   .stop-pin{font-size:30px;line-height:30px;text-align:center;text-shadow:0 1px 4px rgba(0,0,0,.4);}
+  /* v1.2: driver contact row + chat */
+  #vContact{margin-top:16px;background:#fff;border:1px solid #cfe3de;border-radius:14px;padding:14px;}
+  #vDriver{font-size:1.12rem;font-weight:700;margin:0 0 4px;}
+  #vPhone{font-size:1.05rem;margin:0 0 10px;color:#444;}
+  .contact-row{display:flex;gap:10px;flex-wrap:wrap;}
+  .cbtn{flex:1;min-width:130px;text-align:center;padding:13px 10px;border-radius:12px;font-weight:800;font-size:1.05rem;text-decoration:none;color:#fff;}
+  .cbtn.call{background:#0b5fa5;}
+  .cbtn.wa{background:#25d366;}
+  #vChat{margin-top:16px;background:#fff;border:1px solid #cfe3de;border-radius:14px;padding:14px;}
+  #vChatTitle{font-size:1.2rem;margin:0 0 10px;}
+  #vChatList{display:flex;flex-direction:column;gap:6px;max-height:300px;overflow-y:auto;padding:2px;}
+  .chat-msg{max-width:82%;padding:8px 11px;border-radius:14px;font-size:.98rem;line-height:1.4;overflow-wrap:anywhere;}
+  .chat-msg .cm-who{display:block;font-size:.76rem;font-weight:700;opacity:.75;margin-bottom:2px;}
+  .chat-msg .cm-time{display:block;font-size:.72rem;opacity:.6;margin-top:3px;}
+  .cm-cust{align-self:flex-end;background:#0b5fa5;color:#fff;border-end-end-radius:4px;}
+  .cm-drv{align-self:flex-start;background:#eef3f1;border:1px solid #d5e2de;border-start-start-radius:4px;}
+  .cm-gm{align-self:flex-start;background:#e8f3e2;border:1px solid #b7d9a8;border-start-start-radius:4px;}
+  .chat-sendrow{display:flex;gap:8px;margin-top:10px;}
+  #vChatInput{flex:1;box-sizing:border-box;padding:12px;border:1.5px solid #b9cfd6;border-radius:10px;font-size:1rem;font-family:inherit;}
+  #vChatSend{padding:12px 20px;border:none;border-radius:10px;font-weight:800;font-family:inherit;font-size:1rem;cursor:pointer;background:#0b5fa5;color:#fff;}
 </style>
 </head>
 <body>
@@ -41,6 +61,22 @@
   <p id="vCurRoad"></p>
   <p id="vVia"></p>
   <div id="vMap" style="display:none;"></div>
+  <div id="vContact" style="display:none;">
+    <p id="vDriver"></p>
+    <p id="vPhone"></p>
+    <div class="contact-row">
+      <a id="vCall" class="cbtn call" href="#">📞 <span id="vCallTx">Call</span></a>
+      <a id="vWa" class="cbtn wa" href="#" target="_blank" rel="noopener">💬 <span id="vWaTx">WhatsApp</span></a>
+    </div>
+  </div>
+  <div id="vChat" style="display:none;">
+    <h2 id="vChatTitle"></h2>
+    <div id="vChatList"></div>
+    <div class="chat-sendrow">
+      <input id="vChatInput" type="text" maxlength="500" />
+      <button id="vChatSend" type="button"></button>
+    </div>
+  </div>
 </div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -68,7 +104,16 @@
       meNext: '🚚 পরের delivery: {name}',
       meLeft: '📦 মোট বাকি delivery: {n}টা (পরেরটা সহ)',
       curRoad: '🛣 এখন এই রাস্তায়: {road}',
-      viaRoad: 'আসছে: {road} দিয়ে'
+      viaRoad: 'আসছে: {road} দিয়ে',
+      driverLine: '🚚 ড্রাইভার: {name}',
+      callBtn: 'কল করুন',
+      waBtn: 'WhatsApp',
+      chatTitle: '💬 ড্রাইভারের সাথে চ্যাট করুন',
+      chatPh: 'মেসেজ লিখুন…',
+      chatSend: 'পাঠান',
+      chatYou: 'আপনি',
+      chatDriver: 'ড্রাইভার',
+      chatOffice: 'Hongkong Cosmetics (অফিস)'
     },
     en: {
       offTitle: 'This link is closed now',
@@ -86,7 +131,16 @@
       meNext: '🚚 Next delivery: {name}',
       meLeft: '📦 Total deliveries left: {n} (including the next one)',
       curRoad: '🛣 Current road: {road}',
-      viaRoad: 'Coming via: {road}'
+      viaRoad: 'Coming via: {road}',
+      driverLine: '🚚 Driver: {name}',
+      callBtn: 'Call',
+      waBtn: 'WhatsApp',
+      chatTitle: '💬 Chat with your driver',
+      chatPh: 'Write a message…',
+      chatSend: 'Send',
+      chatYou: 'You',
+      chatDriver: 'Driver',
+      chatOffice: 'Hongkong Cosmetics (Office)'
     },
     ar: {
       offTitle: 'هذا الرابط مغلق الآن',
@@ -104,7 +158,16 @@
       meNext: '🚚 التوصيلة التالية: {name}',
       meLeft: '📦 إجمالي التوصيلات المتبقية: {n} (تشمل التالية)',
       curRoad: '🛣 الطريق الحالي: {road}',
-      viaRoad: 'قادم عبر: {road}'
+      viaRoad: 'قادم عبر: {road}',
+      driverLine: '🚚 السائق: {name}',
+      callBtn: 'اتصال',
+      waBtn: 'واتساب',
+      chatTitle: '💬 تحدّث مع السائق',
+      chatPh: 'اكتب رسالة…',
+      chatSend: 'إرسال',
+      chatYou: 'أنت',
+      chatDriver: 'السائق',
+      chatOffice: 'Hongkong Cosmetics (المكتب)'
     },
     hi: {
       offTitle: 'यह link अब बंद है',
@@ -122,7 +185,16 @@
       meNext: '🚚 अगली delivery: {name}',
       meLeft: '📦 कुल बची delivery: {n} (अगली वाली समेत)',
       curRoad: '🛣 अभी इस सड़क पर: {road}',
-      viaRoad: 'आ रहा है: {road} से'
+      viaRoad: 'आ रहा है: {road} से',
+      driverLine: '🚚 Driver: {name}',
+      callBtn: 'Call करें',
+      waBtn: 'WhatsApp',
+      chatTitle: '💬 Driver से chat करें',
+      chatPh: 'Message लिखें…',
+      chatSend: 'भेजें',
+      chatYou: 'आप',
+      chatDriver: 'Driver',
+      chatOffice: 'Hongkong Cosmetics (Office)'
     },
     ml: {
       offTitle: 'ഈ link ഇപ്പോൾ അടച്ചിരിക്കുന്നു',
@@ -140,7 +212,16 @@
       meNext: '🚚 അടുത്ത delivery: {name}',
       meLeft: '📦 ആകെ ബാക്കി delivery: {n} (അടുത്തത് ഉൾപ്പെടെ)',
       curRoad: '🛣 ഇപ്പോൾ ഈ റോഡിൽ: {road}',
-      viaRoad: 'വരുന്നത്: {road} വഴി'
+      viaRoad: 'വരുന്നത്: {road} വഴി',
+      driverLine: '🚚 Driver: {name}',
+      callBtn: 'വിളിക്കൂ',
+      waBtn: 'WhatsApp',
+      chatTitle: '💬 Driver-മായി chat ചെയ്യൂ',
+      chatPh: 'Message എഴുതൂ…',
+      chatSend: 'അയക്കൂ',
+      chatYou: 'നിങ്ങൾ',
+      chatDriver: 'Driver',
+      chatOffice: 'Hongkong Cosmetics (Office)'
     }
   };
 
@@ -204,8 +285,91 @@
     road: document.getElementById('vRoad'),
     curRoad: document.getElementById('vCurRoad'),
     via: document.getElementById('vVia'),
-    map: document.getElementById('vMap')
+    map: document.getElementById('vMap'),
+    contact: document.getElementById('vContact'),
+    driver: document.getElementById('vDriver'),
+    phone: document.getElementById('vPhone'),
+    call: document.getElementById('vCall'),
+    wa: document.getElementById('vWa'),
+    callTx: document.getElementById('vCallTx'),
+    waTx: document.getElementById('vWaTx'),
+    chat: document.getElementById('vChat'),
+    chatTitle: document.getElementById('vChatTitle'),
+    chatList: document.getElementById('vChatList'),
+    chatInput: document.getElementById('vChatInput'),
+    chatSend: document.getElementById('vChatSend')
   };
+
+  /* v1.2: normalize a stored phone number to international digits
+     for wa.me / tel: links — strip everything non-digit (a leading
+     '+' goes with it), drop an international '00' prefix, and turn
+     a local leading '0' into the UAE country code '971'. A number
+     already starting with '971' is kept as it is. */
+  function waNumber(phone){
+    var d = String(phone == null ? '' : phone).replace(/\D/g, '');
+    if(!d) return '';
+    if(d.indexOf('00') === 0) d = d.slice(2);
+    if(d.charAt(0) === '0') d = '971' + d.slice(1);
+    return d;
+  }
+
+  /* v1.2: the driver contact row — the driver's name, his number
+     as stored, and one-tap Call / WhatsApp buttons. Shown only
+     while the link is live and the node carries a usable number. */
+  function renderContact(node, S){
+    var intl = waNumber(node && node.phone);
+    if(!intl){ el.contact.style.display = 'none'; return; }
+    el.contact.style.display = '';
+    el.driver.textContent = fmtT(S.driverLine, { name: node.driverName || node.name || 'HK Cosmetics' });
+    el.phone.textContent = node.phone || '';
+    el.call.href = 'tel:+' + intl;
+    el.wa.href = 'https://wa.me/' + intl;
+    el.callTx.textContent = S.callBtn;
+    el.waTx.textContent = S.waBtn;
+  }
+
+  /* v1.2: the chat thread under this link's node ({pushKey:
+     {from, text, ts}}). Customer messages are "You" (right side),
+     the driver's sit left, and the office's (from the GM panel)
+     sit left in their own colour under the company name. All text
+     renders through textContent — never innerHTML. Rebuilt only
+     when the thread actually changed, so polling never flickers. */
+  var chatSig = null;
+  function renderChat(node, S, lang){
+    var chatObj = (node && node.chat && typeof node.chat === 'object') ? node.chat : null;
+    var msgs = [];
+    if(chatObj){
+      msgs = Object.keys(chatObj).sort().map(function(k){ return chatObj[k]; })
+        .filter(function(m){ return m && typeof m === 'object' && typeof m.text === 'string'; })
+        .sort(function(a, b){ return (a.ts || 0) - (b.ts || 0); });
+    }
+    var sig = (lang || '') + '|' + msgs.map(function(m){ return m.from + ':' + m.ts + ':' + m.text; }).join('|');
+    if(sig === chatSig) return;
+    chatSig = sig;
+    el.chatList.innerHTML = '';
+    msgs.forEach(function(m){
+      var b = document.createElement('div');
+      b.className = 'chat-msg ' + (m.from === 'customer' ? 'cm-cust' : (m.from === 'gm' ? 'cm-gm' : 'cm-drv'));
+      var who = document.createElement('span');
+      who.className = 'cm-who';
+      who.textContent = m.from === 'customer' ? S.chatYou : (m.from === 'gm' ? S.chatOffice : S.chatDriver);
+      var tx = document.createElement('span');
+      tx.textContent = m.text;
+      b.appendChild(who); b.appendChild(tx);
+      if(typeof m.ts === 'number' && m.ts > 0){
+        var tm = document.createElement('span');
+        tm.className = 'cm-time';
+        try{ tm.textContent = new Date(m.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); }catch(e){ tm.textContent = ''; }
+        b.appendChild(tm);
+      }
+      el.chatList.appendChild(b);
+    });
+    el.chatList.scrollTop = el.chatList.scrollHeight;
+  }
+  function hideContactChat(){
+    el.contact.style.display = 'none';
+    el.chat.style.display = 'none';
+  }
   var map = null, driverMk = null, stopMk = null, mapFitted = false, lastRoadPos = null;
   var driverMkCar = false; /* v4.8: is the driver marker currently the delivery car? */
   var routeLine = null, routeAnchor = null, routeDestKey = null, routeSeq = 0;
@@ -355,6 +519,7 @@
       el.status.textContent = S.offText;
       el.sub.textContent = ''; el.eta.textContent = ''; el.dist.textContent = ''; el.left.textContent = ''; el.road.textContent = '';
       el.map.style.display = 'none';
+      hideContactChat();
       clearRoute();
       return;
     }
@@ -364,11 +529,20 @@
       el.status.textContent = node.stopName ? fmtT(S.stopLine, { name: node.stopName }) : '';
       el.sub.textContent = ''; el.eta.textContent = ''; el.dist.textContent = ''; el.left.textContent = ''; el.road.textContent = '';
       el.map.style.display = 'none';
+      /* The terminal node replaced the live one (chat included) —
+         the conversation is over, so both blocks close with it. */
+      hideContactChat();
       clearRoute();
       return;
     }
     /* live */
     el.title.className = '';
+    el.chat.style.display = '';
+    el.chatTitle.textContent = S.chatTitle;
+    el.chatInput.placeholder = S.chatPh;
+    el.chatSend.textContent = S.chatSend;
+    renderContact(node, S);
+    renderChat(node, S, lang);
     var isDel = node.kind === 'delivery';
     var dLat = isDel ? node.driverLat : node.lat, dLng = isDel ? node.driverLng : node.lng;
     el.title.textContent = isDel ? S.delTitle : fmtT(S.meTitle, { name: node.name || 'HK Cosmetics' });
@@ -442,6 +616,23 @@
 
   var id = null;
   try{ id = new URLSearchParams(window.location.search).get('id'); }catch(e){ id = null; }
+
+  /* v1.2: the customer writes into the same thread the driver (and
+     the office) read — POST creates a push-keyed message under
+     live/<id>/chat. Capped at 500 chars, matching the app side. */
+  function sendChat(){
+    if(!id || typeof fetch !== 'function') return Promise.resolve();
+    var text = (el.chatInput.value || '').slice(0, 500).trim();
+    if(!text) return Promise.resolve();
+    el.chatInput.value = '';
+    return fetch(FB_BASE + '/live/' + encodeURIComponent(id) + '/chat.json', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ from: 'customer', text: text, ts: Date.now() })
+    }).then(function(){ return poll(); }).catch(function(){ /* the next poll resyncs */ });
+  }
+  el.chatSend.addEventListener('click', sendChat);
+  el.chatInput.addEventListener('keydown', function(ev){ if(ev.key === 'Enter'){ ev.preventDefault(); sendChat(); } });
+
   function poll(){
     if(!id){ render(null); return Promise.resolve(); }
     if(typeof fetch !== 'function'){ render(null); return Promise.resolve(); }
@@ -453,7 +644,7 @@
       .catch(function(){ /* network hiccup: keep showing the last state */ });
   }
 
-  window.HKViewer = { classify: classify, moveState: moveState, strings: STR, render: render, pollNow: poll, fmtT: fmtT, pickLang: pickLang, distM: distM, fmtDist: fmtDist, liveEtaMins: liveEtaMins, hasRoute: function(){ return !!routeLine; }, driverCar: function(){ return !!driverMkCar; } };
+  window.HKViewer = { classify: classify, moveState: moveState, strings: STR, render: render, pollNow: poll, fmtT: fmtT, pickLang: pickLang, distM: distM, fmtDist: fmtDist, liveEtaMins: liveEtaMins, waNumber: waNumber, sendChat: sendChat, hasRoute: function(){ return !!routeLine; }, driverCar: function(){ return !!driverMkCar; } };
   poll();
   setInterval(poll, 5000);
 })();
