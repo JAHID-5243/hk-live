@@ -374,6 +374,42 @@
   var driverMkCar = false; /* v4.8: is the driver marker currently the delivery car? */
   var routeLine = null, routeAnchor = null, routeDestKey = null, routeSeq = 0;
 
+  /* v1.4 lag fix: poll every 3 s (was 5 s) and GLIDE the truck
+     marker to each new position over ~2.5 s instead of teleporting
+     it — at highway speed the old cadence left the truck stuck,
+     then jumping, visibly behind the real vehicle. A jump of more
+     than 2 km (link reopened, new run) snaps instantly instead of
+     gliding across the map. */
+  var POLL_MS = 3000;
+  var GLIDE_MS = 2500;
+  var glideFrom = null, glideTo = null, glideStart = 0, glideId = null;
+  function glideStep(now){
+    glideId = null;
+    if(!driverMk || !glideFrom || !glideTo) return;
+    var t = Math.min(1, (now - glideStart) / GLIDE_MS);
+    driverMk.setLatLng([
+      glideFrom.lat + (glideTo.lat - glideFrom.lat) * t,
+      glideFrom.lng + (glideTo.lng - glideFrom.lng) * t
+    ]);
+    if(t < 1 && typeof requestAnimationFrame === 'function') glideId = requestAnimationFrame(glideStep);
+  }
+  function glideDriverTo(pos){
+    if(!driverMk) return;
+    var cur = null;
+    try{ cur = driverMk.getLatLng(); }catch(e){ cur = null; }
+    if(!cur || typeof requestAnimationFrame !== 'function' ||
+       distM({ lat: cur.lat, lng: cur.lng }, pos) > 2000){
+      if(glideId != null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(glideId);
+      glideId = null; glideFrom = null; glideTo = null;
+      driverMk.setLatLng([pos.lat, pos.lng]);
+      return;
+    }
+    glideFrom = { lat: cur.lat, lng: cur.lng };
+    glideTo = { lat: pos.lat, lng: pos.lng };
+    glideStart = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+    if(glideId == null) glideId = requestAnimationFrame(glideStep);
+  }
+
   function ensureMap(){
     if(map || typeof L === 'undefined') return;
     el.map.style.display = 'block';
@@ -415,7 +451,7 @@
      driver to the destination, via the free OSRM demo server. The
      route is re-fetched ONLY when the driver has moved >100 m from
      the position the current route was drawn for, or the
-     destination changes — the 5 s poll never hammers OSRM. If OSRM
+     destination changes — the 3 s poll never hammers OSRM. If OSRM
      fails or answers nonsense, a straight dashed line is drawn
      instead: the customer always sees a line. The same refresh also
      updates the driver's CURRENT road line (from the reverse
@@ -593,7 +629,7 @@
     var wantCar = !!destPos;
     if(!driverMk){ driverMk = L.marker([dLat, dLng], { icon: driverIcon(wantCar) }).addTo(map); driverMkCar = wantCar; }
     else {
-      driverMk.setLatLng([dLat, dLng]);
+      glideDriverTo(dPos);
       if(wantCar !== driverMkCar){
         driverMkCar = wantCar;
         try{ driverMk.setIcon(driverIcon(wantCar)); }catch(e){}
@@ -644,9 +680,11 @@
       .catch(function(){ /* network hiccup: keep showing the last state */ });
   }
 
-  window.HKViewer = { classify: classify, moveState: moveState, strings: STR, render: render, pollNow: poll, fmtT: fmtT, pickLang: pickLang, distM: distM, fmtDist: fmtDist, liveEtaMins: liveEtaMins, waNumber: waNumber, sendChat: sendChat, hasRoute: function(){ return !!routeLine; }, driverCar: function(){ return !!driverMkCar; } };
+  window.HKViewer = { classify: classify, moveState: moveState, strings: STR, render: render, pollNow: poll, fmtT: fmtT, pickLang: pickLang, distM: distM, fmtDist: fmtDist, liveEtaMins: liveEtaMins, waNumber: waNumber, sendChat: sendChat, hasRoute: function(){ return !!routeLine; }, driverCar: function(){ return !!driverMkCar; },
+    pollMs: POLL_MS, glideMs: GLIDE_MS,
+    driverLatLng: function(){ if(!driverMk) return null; var c = driverMk.getLatLng(); return c ? { lat: c.lat, lng: c.lng } : null; } };
   poll();
-  setInterval(poll, 5000);
+  setInterval(poll, POLL_MS);
 })();
 </script>
 </body>
