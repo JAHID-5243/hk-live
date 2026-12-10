@@ -91,7 +91,8 @@
     bn: {
       offTitle: 'এই link-টি এখন বন্ধ আছে',
       offText: 'Live location বন্ধ করা হয়েছে, অথবা link-টির মেয়াদ শেষ।',
-      doneTitle: '✅ আপনার delivery পৌঁছে গেছে',
+      doneTitle: '✅ Delivery ইতিমধ্যে পেয়ে গেছেন',
+      deliveredAt: '🕐 Delivery পৌঁছেছে {time}-এ',
       endedTitle: 'ℹ️ এই delivery-র live tracking শেষ হয়েছে',
       endedText: 'Driver live tracking বন্ধ করেছেন। দরকার হলে office-এ যোগাযোগ করুন।',
       delTitle: '🚚 আপনার delivery আসছে',
@@ -121,7 +122,8 @@
     en: {
       offTitle: 'This link is closed now',
       offText: 'Live location has been turned off, or the link has expired.',
-      doneTitle: '✅ Your delivery has arrived',
+      doneTitle: '✅ Already received the delivery',
+      deliveredAt: '🕐 Delivered at {time}',
       endedTitle: 'ℹ️ Live tracking for this delivery has ended',
       endedText: 'The driver has ended live tracking. Please contact the office if you need help.',
       delTitle: '🚚 Your delivery is on its way',
@@ -151,7 +153,8 @@
     ar: {
       offTitle: 'هذا الرابط مغلق الآن',
       offText: 'تم إيقاف الموقع المباشر، أو انتهت صلاحية الرابط.',
-      doneTitle: '✅ وصل طلبك',
+      doneTitle: '✅ تم استلام الطلب بالفعل',
+      deliveredAt: '🕐 تم التوصيل في {time}',
       endedTitle: 'ℹ️ انتهى التتبع المباشر لهذا الطلب',
       endedText: 'أنهى السائق التتبع المباشر. يرجى التواصل مع المكتب عند الحاجة.',
       delTitle: '🚚 طلبك في الطريق',
@@ -181,7 +184,8 @@
     hi: {
       offTitle: 'यह link अब बंद है',
       offText: 'Live location बंद कर दिया गया है, या link खत्म हो गया है।',
-      doneTitle: '✅ आपकी delivery पहुँच गई',
+      doneTitle: '✅ Delivery पहले ही मिल चुकी है',
+      deliveredAt: '🕐 Delivery {time} पर पहुँची',
       endedTitle: 'ℹ️ इस delivery की live tracking खत्म हो गई है',
       endedText: 'Driver ने live tracking बंद कर दी है। ज़रूरत हो तो office से संपर्क करें।',
       delTitle: '🚚 आपकी delivery आ रही है',
@@ -211,7 +215,8 @@
     ml: {
       offTitle: 'ഈ link ഇപ്പോൾ അടച്ചിരിക്കുന്നു',
       offText: 'Live location ഓഫ് ചെയ്തിരിക്കുന്നു, അല്ലെങ്കിൽ link-ന്റെ കാലാവധി കഴിഞ്ഞു.',
-      doneTitle: '✅ നിങ്ങളുടെ delivery എത്തി',
+      doneTitle: '✅ Delivery ഇതിനകം ലഭിച്ചു',
+      deliveredAt: '🕐 Delivery {time}-ന് എത്തി',
       endedTitle: 'ℹ️ ഈ delivery-യുടെ live tracking അവസാനിച്ചു',
       endedText: 'Driver live tracking അവസാനിപ്പിച്ചു. സഹായം വേണമെങ്കിൽ office-മായി ബന്ധപ്പെടൂ.',
       delTitle: '🚚 നിങ്ങളുടെ delivery വരുന്നു',
@@ -281,6 +286,35 @@
     var s = String(tpl == null ? '' : tpl);
     for(var k in vals){ s = s.split('{' + k + '}').join(vals[k]); }
     return s;
+  }
+  /* v1.7: the delivered time line. deliveredAt is the completion
+     moment the app wrote; older terminal nodes only carry ts
+     (the same moment, written by the same payload), so fall back
+     to it. No timestamp at all -> '' (arrived screen, no fake
+     time). Shown in the VIEWER's local timezone; the date is
+     included when it was not today. Ended links never call this. */
+  var LOCALES = { bn: 'bn-BD', en: 'en-US', ar: 'ar-AE', hi: 'hi-IN', ml: 'ml-IN' };
+  function deliveredAtLine(node, S, lang, now){
+    var t = null;
+    if(node && typeof node.deliveredAt === 'number' && node.deliveredAt > 0) t = node.deliveredAt;
+    else if(node && typeof node.ts === 'number' && node.ts > 0) t = node.ts;
+    if(t == null) return '';
+    var d = new Date(t);
+    if(isNaN(d.getTime())) return '';
+    var loc = LOCALES[lang] || 'en-US';
+    var time = '';
+    try{ time = d.toLocaleTimeString(loc, { hour: 'numeric', minute: '2-digit' }); }
+    catch(e){ time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); }
+    var today = new Date(typeof now === 'number' ? now : Date.now());
+    var sameDay = d.getFullYear() === today.getFullYear() &&
+      d.getMonth() === today.getMonth() && d.getDate() === today.getDate();
+    if(!sameDay){
+      var date = '';
+      try{ date = d.toLocaleDateString(loc, { day: 'numeric', month: 'short', year: 'numeric' }); }
+      catch(e){ date = d.toLocaleDateString(); }
+      time = date + ', ' + time;
+    }
+    return fmtT(S.deliveredAt, { time: time });
   }
   function distM(a, b){
     var R = 6371000, rad = Math.PI / 180;
@@ -616,7 +650,10 @@
       el.status.textContent = (state === 'ended')
         ? S.endedText
         : (node.stopName ? fmtT(S.stopLine, { name: node.stopName }) : '');
-      el.sub.textContent = ''; el.eta.textContent = ''; el.dist.textContent = ''; el.left.textContent = ''; el.road.textContent = '';
+      /* v1.7: delivered shows WHEN (customer asked); ended never
+         claims a delivery time. */
+      el.sub.textContent = (state === 'done') ? deliveredAtLine(node, S, lang) : '';
+      el.eta.textContent = ''; el.dist.textContent = ''; el.left.textContent = ''; el.road.textContent = '';
       el.map.style.display = 'none';
       /* The terminal node replaced the live one (chat included) —
          the conversation is over, so both blocks close with it. */
@@ -739,7 +776,7 @@
       .catch(function(){ /* network hiccup: keep showing the last state */ });
   }
 
-  window.HKViewer = { classify: classify, moveState: moveState, nodeAgeMs: nodeAgeMs, staleMs: STALE_MS, strings: STR, render: render, pollNow: poll, fmtT: fmtT, pickLang: pickLang, distM: distM, fmtDist: fmtDist, liveEtaMins: liveEtaMins, waNumber: waNumber, sendChat: sendChat, hasRoute: function(){ return !!routeLine; }, driverCar: function(){ return !!driverMkCar; },
+  window.HKViewer = { classify: classify, moveState: moveState, nodeAgeMs: nodeAgeMs, staleMs: STALE_MS, strings: STR, render: render, pollNow: poll, fmtT: fmtT, pickLang: pickLang, distM: distM, fmtDist: fmtDist, liveEtaMins: liveEtaMins, deliveredAtLine: deliveredAtLine, waNumber: waNumber, sendChat: sendChat, hasRoute: function(){ return !!routeLine; }, driverCar: function(){ return !!driverMkCar; },
     pollMs: POLL_MS, glideMs: GLIDE_MS,
     driverLatLng: function(){ if(!driverMk) return null; var c = driverMk.getLatLng(); return c ? { lat: c.lat, lng: c.lng } : null; } };
   poll();
