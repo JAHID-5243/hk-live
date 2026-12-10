@@ -198,7 +198,7 @@
       setToken(tok);
       showApp(user.email || '', user.uid || '');
       poll();
-      if(!pollTimer) pollTimer = setInterval(poll, 5000);
+      if(!pollTimer) pollTimer = setInterval(poll, 3000); /* v1.4: was 5 s — closer tracking */
     }).catch(function(){ expireSession(); });
   }
   function initAuth(){
