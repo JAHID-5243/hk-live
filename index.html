@@ -96,6 +96,7 @@
       meTitle: '{name} — live location',
       moving: '🚗 আসছে',
       stopped: '⏸ দাঁড়িয়ে আছে',
+      stale: '⚠️ শেষ update {m} মিনিট আগে — connection ধীর হতে পারে',
       ahead: 'আপনার আগে আরও {n} জনের delivery বাকি',
       youNext: 'আপনারটাই পরের delivery 🎉',
       eta: 'আনুমানিক আরও {m} মিনিট লাগতে পারে (আন্দাজ)',
@@ -123,6 +124,7 @@
       meTitle: '{name} — live location',
       moving: '🚗 On the way',
       stopped: '⏸ Stopped right now',
+      stale: '⚠️ Last updated {m} min ago — connection may be slow',
       ahead: '{n} more deliveries before yours',
       youNext: 'Yours is the next delivery 🎉',
       eta: 'About {m} more minutes (estimate)',
@@ -150,6 +152,7 @@
       meTitle: '{name} — live location',
       moving: '🚗 قادم',
       stopped: '⏸ متوقف الآن',
+      stale: '⚠️ آخر تحديث قبل {m} دقيقة — قد يكون الاتصال بطيئًا',
       ahead: 'تبقّى {n} توصيلات قبل توصيلك',
       youNext: 'توصيلك هو التالي 🎉',
       eta: 'حوالي {m} دقائق إضافية (تقدير)',
@@ -177,6 +180,7 @@
       meTitle: '{name} — live location',
       moving: '🚗 आ रहा है',
       stopped: '⏸ अभी रुका हुआ है',
+      stale: '⚠️ आख़िरी update {m} मिनट पहले — connection धीमा हो सकता है',
       ahead: 'आपसे पहले और {n} लोगों की delivery बाकी है',
       youNext: 'अगली delivery आपकी ही है 🎉',
       eta: 'अनुमानित और {m} मिनट लग सकते हैं (अंदाज़)',
@@ -204,6 +208,7 @@
       meTitle: '{name} — live location',
       moving: '🚗 വരുന്നു',
       stopped: '⏸ ഇപ്പോൾ നിർത്തിയിരിക്കുന്നു',
+      stale: '⚠️ അവസാന update {m} മിനിറ്റ് മുമ്പ് — connection പതുക്കെയാകാം',
       ahead: 'നിങ്ങൾക്ക് മുമ്പ് ഇനി {n} പേരുടെ delivery ബാക്കിയുണ്ട്',
       youNext: 'അടുത്ത delivery നിങ്ങളുടേതാണ് 🎉',
       eta: 'ഏകദേശം ഇനി {m} മിനിറ്റ് (ഊഹം)',
@@ -238,8 +243,29 @@
     if(node.kind === 'me' || node.kind === 'delivery') return 'live';
     return 'off';
   }
-  function moveState(node){
-    return (node && typeof node.speedKmh === 'number' && node.speedKmh >= 3) ? 'moving' : 'stopped';
+  /* v1.5 HONEST STALENESS: "Stopped right now" is only claimed
+     when the data is FRESH and the speed really is ~0. Before, any
+     old node with speed 0 (publishing interrupted by an app
+     update, a killed service, no signal) showed "Stopped right
+     now" forever while the driver had long moved on. Freshness is
+     judged on fixTs (when the GPS fix was taken) when present,
+     else the node write time ts. */
+  var STALE_MS = 120000; /* no fresh fix for 2 min = stale, not stopped */
+  function nodeFixTs(node){
+    if(node && typeof node.fixTs === 'number' && node.fixTs > 0) return node.fixTs;
+    if(node && typeof node.ts === 'number' && node.ts > 0) return node.ts;
+    return null;
+  }
+  function nodeAgeMs(node, now){
+    var t = nodeFixTs(node);
+    if(t == null) return null;
+    return Math.max(0, (typeof now === 'number' ? now : Date.now()) - t);
+  }
+  function moveState(node, now){
+    var age = nodeAgeMs(node, now);
+    if(age == null || age > STALE_MS) return 'stale';
+    if(node && typeof node.speedKmh === 'number') return node.speedKmh >= 3 ? 'moving' : 'stopped';
+    return 'moving'; /* fresh fix, speed unknown: never claim stopped */
   }
   function fmtT(tpl, vals){
     var s = String(tpl == null ? '' : tpl);
@@ -266,13 +292,24 @@
      he is stopped or the distance is unknown; null when neither
      exists. Always shown with the estimate wording. */
   function liveEtaMins(node, dMeters){
+    var base = null;
     if(typeof dMeters === 'number' && dMeters >= 0 &&
        node && typeof node.speedKmh === 'number' && node.speedKmh >= 3){
       var secs = dMeters / (node.speedKmh / 3.6);
-      return Math.max(1, Math.round(secs / 60));
+      base = Math.max(1, Math.round(secs / 60));
+    } else if(node && typeof node.etaMins === 'number' && node.etaMins > 0){
+      base = node.etaMins;
     }
-    if(node && typeof node.etaMins === 'number' && node.etaMins > 0) return node.etaMins;
-    return null;
+    /* v1.5 ETA FLOOR: never absurdly low. Even at a steady
+       60 km/h the remaining distance takes ~1 min per km, and
+       each delivery still ahead of this customer takes real
+       minutes (stop, unload, next leg) — allow 5 min each.
+       (5.9 km + 3 ahead used to show "About 2 more minutes".) */
+    var ahead = (node && typeof node.ahead === 'number' && node.ahead > 0) ? node.ahead : 0;
+    var floor = ahead * 5;
+    if(typeof dMeters === 'number' && dMeters >= 0) floor += Math.ceil(dMeters / 1000);
+    if(base == null) return floor > 0 ? floor : null;
+    return Math.max(base, floor, 1);
   }
 
   var el = {
@@ -582,7 +619,13 @@
     var isDel = node.kind === 'delivery';
     var dLat = isDel ? node.driverLat : node.lat, dLng = isDel ? node.driverLng : node.lng;
     el.title.textContent = isDel ? S.delTitle : fmtT(S.meTitle, { name: node.name || 'HK Cosmetics' });
-    el.status.textContent = (moveState(node) === 'moving') ? S.moving : S.stopped;
+    var ms = moveState(node);
+    if(ms === 'stale'){
+      var ageM = nodeAgeMs(node);
+      el.status.textContent = fmtT(S.stale, { m: Math.max(1, Math.round((ageM || 0) / 60000)) });
+    } else {
+      el.status.textContent = (ms === 'moving') ? S.moving : S.stopped;
+    }
     if(isDel){
       el.sub.textContent = (typeof node.ahead === 'number')
         ? (node.ahead === 0 ? S.youNext : fmtT(S.ahead, { n: node.ahead }))
@@ -596,7 +639,7 @@
         dMeters = distM({ lat: dLat, lng: dLng }, { lat: node.stopLat, lng: node.stopLng });
       }
       el.dist.textContent = (dMeters != null) ? fmtT(S.distLine, { d: fmtDist(dMeters) }) : '';
-      var etaLive = liveEtaMins(node, dMeters);
+      var etaLive = (ms === 'stale') ? null : liveEtaMins(node, dMeters);
       el.eta.textContent = (etaLive != null) ? fmtT(S.eta, { m: etaLive }) : '';
       el.left.textContent = '';
     } else if(typeof node.nextLat === 'number' && typeof node.nextLng === 'number' &&
@@ -615,7 +658,7 @@
         speedKmh: node.speedKmh,
         etaMins: (typeof node.etaMins === 'number') ? node.etaMins : node.etaMin
       }, mMeters);
-      el.eta.textContent = (mEta != null) ? fmtT(S.eta, { m: mEta }) : '';
+      el.eta.textContent = (ms !== 'stale' && mEta != null) ? fmtT(S.eta, { m: mEta }) : '';
       el.left.textContent = (typeof node.remaining === 'number') ? fmtT(S.meLeft, { n: node.remaining }) : '';
     } else { el.sub.textContent = ''; el.eta.textContent = ''; el.dist.textContent = ''; el.left.textContent = ''; }
     if(typeof dLat !== 'number' || typeof dLng !== 'number'){ el.map.style.display = 'none'; return; }
@@ -680,7 +723,7 @@
       .catch(function(){ /* network hiccup: keep showing the last state */ });
   }
 
-  window.HKViewer = { classify: classify, moveState: moveState, strings: STR, render: render, pollNow: poll, fmtT: fmtT, pickLang: pickLang, distM: distM, fmtDist: fmtDist, liveEtaMins: liveEtaMins, waNumber: waNumber, sendChat: sendChat, hasRoute: function(){ return !!routeLine; }, driverCar: function(){ return !!driverMkCar; },
+  window.HKViewer = { classify: classify, moveState: moveState, nodeAgeMs: nodeAgeMs, staleMs: STALE_MS, strings: STR, render: render, pollNow: poll, fmtT: fmtT, pickLang: pickLang, distM: distM, fmtDist: fmtDist, liveEtaMins: liveEtaMins, waNumber: waNumber, sendChat: sendChat, hasRoute: function(){ return !!routeLine; }, driverCar: function(){ return !!driverMkCar; },
     pollMs: POLL_MS, glideMs: GLIDE_MS,
     driverLatLng: function(){ if(!driverMk) return null; var c = driverMk.getLatLng(); return c ? { lat: c.lat, lng: c.lng } : null; } };
   poll();
