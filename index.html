@@ -92,6 +92,8 @@
       offTitle: 'এই link-টি এখন বন্ধ আছে',
       offText: 'Live location বন্ধ করা হয়েছে, অথবা link-টির মেয়াদ শেষ।',
       doneTitle: '✅ আপনার delivery পৌঁছে গেছে',
+      endedTitle: 'ℹ️ এই delivery-র live tracking শেষ হয়েছে',
+      endedText: 'Driver live tracking বন্ধ করেছেন। দরকার হলে office-এ যোগাযোগ করুন।',
       delTitle: '🚚 আপনার delivery আসছে',
       meTitle: '{name} — live location',
       moving: '🚗 আসছে',
@@ -120,6 +122,8 @@
       offTitle: 'This link is closed now',
       offText: 'Live location has been turned off, or the link has expired.',
       doneTitle: '✅ Your delivery has arrived',
+      endedTitle: 'ℹ️ Live tracking for this delivery has ended',
+      endedText: 'The driver has ended live tracking. Please contact the office if you need help.',
       delTitle: '🚚 Your delivery is on its way',
       meTitle: '{name} — live location',
       moving: '🚗 On the way',
@@ -148,6 +152,8 @@
       offTitle: 'هذا الرابط مغلق الآن',
       offText: 'تم إيقاف الموقع المباشر، أو انتهت صلاحية الرابط.',
       doneTitle: '✅ وصل طلبك',
+      endedTitle: 'ℹ️ انتهى التتبع المباشر لهذا الطلب',
+      endedText: 'أنهى السائق التتبع المباشر. يرجى التواصل مع المكتب عند الحاجة.',
       delTitle: '🚚 طلبك في الطريق',
       meTitle: '{name} — live location',
       moving: '🚗 قادم',
@@ -176,6 +182,8 @@
       offTitle: 'यह link अब बंद है',
       offText: 'Live location बंद कर दिया गया है, या link खत्म हो गया है।',
       doneTitle: '✅ आपकी delivery पहुँच गई',
+      endedTitle: 'ℹ️ इस delivery की live tracking खत्म हो गई है',
+      endedText: 'Driver ने live tracking बंद कर दी है। ज़रूरत हो तो office से संपर्क करें।',
       delTitle: '🚚 आपकी delivery आ रही है',
       meTitle: '{name} — live location',
       moving: '🚗 आ रहा है',
@@ -204,6 +212,8 @@
       offTitle: 'ഈ link ഇപ്പോൾ അടച്ചിരിക്കുന്നു',
       offText: 'Live location ഓഫ് ചെയ്തിരിക്കുന്നു, അല്ലെങ്കിൽ link-ന്റെ കാലാവധി കഴിഞ്ഞു.',
       doneTitle: '✅ നിങ്ങളുടെ delivery എത്തി',
+      endedTitle: 'ℹ️ ഈ delivery-യുടെ live tracking അവസാനിച്ചു',
+      endedText: 'Driver live tracking അവസാനിപ്പിച്ചു. സഹായം വേണമെങ്കിൽ office-മായി ബന്ധപ്പെടൂ.',
       delTitle: '🚚 നിങ്ങളുടെ delivery വരുന്നു',
       meTitle: '{name} — live location',
       moving: '🚗 വരുന്നു',
@@ -239,7 +249,7 @@
   }
   function classify(node){
     if(!node || typeof node !== 'object') return 'off';
-    if(node.done) return 'done';
+    if(node.done) return node.ended ? 'ended' : 'done';
     if(node.kind === 'me' || node.kind === 'delivery') return 'live';
     return 'off';
   }
@@ -596,10 +606,16 @@
       clearRoute();
       return;
     }
-    if(state === 'done'){
-      el.title.textContent = S.doneTitle;
+    if(state === 'done' || state === 'ended'){
+      /* v1.6: delivered and ended-early are different truths —
+         an ended link (driver ended the run, stop removed,
+         orphaned link) must never claim "delivered", and a
+         delivered node never falls back to a live truck. */
+      el.title.textContent = (state === 'ended') ? S.endedTitle : S.doneTitle;
       el.title.className = 'big-done';
-      el.status.textContent = node.stopName ? fmtT(S.stopLine, { name: node.stopName }) : '';
+      el.status.textContent = (state === 'ended')
+        ? S.endedText
+        : (node.stopName ? fmtT(S.stopLine, { name: node.stopName }) : '');
       el.sub.textContent = ''; el.eta.textContent = ''; el.dist.textContent = ''; el.left.textContent = ''; el.road.textContent = '';
       el.map.style.display = 'none';
       /* The terminal node replaced the live one (chat included) —
