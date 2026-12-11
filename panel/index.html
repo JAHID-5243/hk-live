@@ -3,8 +3,30 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Hongkong Cosmetics — Fleet Panel</title>
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<title>Hong Kong Cosmetics Trading — Smart Delivery Services</title>
+<link rel="stylesheet" href="maplibre-gl.css" />
+<style>
+  /* v2.0: same Google-Maps-like map on all three surfaces
+     (driver app, customer viewer, GM panel) — MapLibre GL bundled
+     locally, free OpenStreetMap tiles, big round controls on the
+     right like the driver app: + / − / compass / blue live button. */
+  .hk-marker{position:absolute;left:0;top:0;will-change:transform;background:none;border:none;cursor:pointer;}
+  .maplibregl-popup-content{border-radius:14px;padding:14px;font-family:inherit;font-size:1rem;}
+  .maplibregl-popup-close-button{font-size:1.3rem;padding:2px 8px;}
+  .hk-truck-badge{width:38px;height:38px;border-radius:50%;background:#fff;border:3px solid #2563eb;box-shadow:0 0 8px rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;}
+  .hk-truck-badge.purple{border-color:#9333ea;}
+  .hk-truck-badge.off{filter:grayscale(1);opacity:.55;}
+  .hk-truck-rot{display:flex;align-items:center;justify-content:center;transition:transform .45s ease;}
+  .hk-person-badge{width:38px;height:38px;border-radius:50%;background:#fff;border:3px solid #0b5fa5;box-shadow:0 0 8px rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;font-size:20px;line-height:1;}
+  .hk-person-badge.off{filter:grayscale(1);opacity:.55;}
+  .hk-map-ctls{position:absolute;top:12px;inset-inline-end:12px;z-index:5;display:flex;flex-direction:column;gap:10px;align-items:center;}
+  .hk-ctl{width:48px;height:48px;border-radius:50%;border:none;background:#fff;color:#173a35;font-size:26px;font-weight:700;line-height:1;box-shadow:0 2px 8px rgba(0,0,0,.35);cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0;font-family:inherit;}
+  .hk-ctl:active{background:#e3effa;}
+  .hk-ctl .hk-compass-needle{display:block;font-size:24px;transition:transform .2s ease;}
+  .hk-ctl-live{width:56px;height:56px;background:#1a73e8;color:#fff;font-size:26px;}
+  .hk-ctl-live.hk-off{background:#fff;color:#1a73e8;}
+  .hk-ctl-live:active{background:#1557b0;color:#fff;}
+</style>
 <style>
   *{box-sizing:border-box;}
   body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#f2f7f6;color:#173a35;}
@@ -19,7 +41,7 @@
   #adminUid{font-size:.78rem;color:rgba(255,255,255,.78);}
   #signOutBtn{background:#fff;color:#0b5fa5;border:none;border-radius:999px;padding:7px 16px;font-weight:800;cursor:pointer;font-size:.95rem;}
   #signOutBtn:hover{background:#e3effa;}
-  #fleetMap{height:52vh;min-height:320px;background:#dfeae8;}
+  #fleetMap{position:relative;height:52vh;min-height:320px;background:#dfeae8;overflow:hidden;}
   #fleetList{max-width:900px;margin:0 auto;padding:14px 14px 30px;}
   .person{display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:#fff;border:1px solid #d7e5e2;border-radius:14px;padding:12px 14px;margin-bottom:10px;cursor:pointer;}
   /* ---- v1.2: customer chats oversight + office reply ---- */
@@ -72,7 +94,7 @@
 <section id="loginView">
   <form class="login-card" id="loginForm">
     <img src="logo.png" alt="HK Cosmetics" />
-    <h2>Hongkong Cosmetics</h2>
+    <h2>Hong Kong Cosmetics Trading<br><span style="font-size:.8em;">Smart Delivery Services</span></h2>
     <p class="sub">Fleet Panel — GM sign in</p>
     <label for="loginEmail">Email</label>
     <input id="loginEmail" type="email" autocomplete="username" required />
@@ -88,7 +110,7 @@
 <div id="appView" style="display:none">
   <header>
     <img class="hdr-logo" src="logo.png" alt="HK Cosmetics" />
-    <h1>🚚 Hongkong Cosmetics — Fleet</h1>
+    <h1>🚚 Hong Kong Cosmetics Trading<br><span style="font-size:.78em;font-weight:700;">Smart Delivery Services</span></h1>
     <div id="connCount">Connected now: 0</div>
     <div id="fleetPins">Pins today: 0</div>
     <div id="panelMsg">Loading…</div>
@@ -98,7 +120,452 @@
   <div id="fleetList"></div>
 </div>
 
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="maplibre-gl.js"></script>
+<script>
+  /* v2.0 MAP ENGINE (viewer + panel): MapLibre GL bundled locally
+     (no CDN), the same engine + look as the driver app since v1.8.
+     The pages' map code was written against a small slice of the
+     Leaflet API; this compatibility layer provides that slice on
+     MapLibre so every existing flow (glide, route line, popups,
+     chat, fleet list) keeps working — while the map gains finger
+     rotate + tilt, smooth zoom and a truck that faces its travel
+     direction. Zoom note: MapLibre zoom = Leaflet zoom - 1. */
+  (function(){
+    if(typeof maplibregl === 'undefined') return;
+    var lineSeq = 0;
+    function toLngLat(latlng){
+      if(Array.isArray(latlng)) return [latlng[1], latlng[0]];
+      return [latlng.lng, latlng.lat];
+    }
+    function MapWrap(id){
+      var self = this;
+      this.handlers = { click: [], popupopen: [] };
+      this.currentPopup = null;
+      this.hkOnGesture = null;  /* user drag/zoom/rotate/pitch */
+      this.hkOnRotate = null;   /* bearing changed (compass + truck facing) */
+      this.gl = new maplibregl.Map({
+        container: id,
+        style: { version: 8, sources: {}, layers: [
+          { id: 'hk-bg', type: 'background', paint: { 'background-color': '#e9e5db' } }
+        ] },
+        center: [55.35, 25.27], zoom: 9,
+        maxZoom: 19, minZoom: 3, maxPitch: 60,
+        attributionControl: { compact: true },
+        dragRotate: true, touchPitch: true,
+        fadeDuration: 80, collectResourceTiming: false
+      });
+      if(this.gl.touchZoomRotate && this.gl.touchZoomRotate.enableRotation)
+        this.gl.touchZoomRotate.enableRotation();
+      this.loaded = false;
+      this.pending = [];
+      this.gl.on('load', function(){
+        self.loaded = true;
+        var q = self.pending; self.pending = [];
+        q.forEach(function(fn){ try{ fn(); }catch(e){} });
+      });
+      this.gl.on('click', function(e){
+        var ev = { latlng: { lat: e.lngLat.lat, lng: e.lngLat.lng } };
+        self.handlers.click.forEach(function(fn){ try{ fn(ev); }catch(err){} });
+      });
+      ['dragstart','zoomstart','rotatestart','pitchstart'].forEach(function(evName){
+        self.gl.on(evName, function(e){
+          if(e && e.originalEvent && typeof self.hkOnGesture === 'function'){
+            try{ self.hkOnGesture(evName); }catch(err){}
+          }
+        });
+      });
+      this.gl.on('rotate', function(){
+        if(typeof self.hkOnRotate === 'function'){
+          try{ self.hkOnRotate(self.hkBearing()); }catch(err){}
+        }
+      });
+    }
+    MapWrap.prototype.whenLoaded = function(fn){
+      if(this.loaded) fn(); else this.pending.push(fn);
+    };
+    MapWrap.prototype.on = function(ev, fn){
+      if(this.handlers[ev]) this.handlers[ev].push(fn);
+      return this;
+    };
+    MapWrap.prototype.setView = function(latlng, zoom){
+      try{ this.gl.jumpTo({ center: toLngLat(latlng), zoom: (zoom || 15) - 1,
+        bearing: 0, pitch: 0, padding: { top: 0, bottom: 0, left: 0, right: 0 } }); }catch(e){}
+      return this;
+    };
+    MapWrap.prototype.flyTo = function(latlng, zoom, opts){
+      var dur = (opts && opts.duration) ? opts.duration * 1000 : 700;
+      try{
+        if(this.loaded) this.gl.flyTo({ center: toLngLat(latlng), zoom: (zoom || 16) - 1,
+          bearing: this.hkBearing(), pitch: this.hkPitch(),
+          padding: { top: 0, bottom: 0, left: 0, right: 0 }, duration: dur, essential: true });
+        else this.setView(latlng, zoom);
+      }catch(e){ this.setView(latlng, zoom); }
+      return this;
+    };
+    MapWrap.prototype.getZoom = function(){
+      try{ return this.gl.getZoom() + 1; }catch(e){ return 15; }
+    };
+    MapWrap.prototype.fitBounds = function(bounds, opts){
+      if(!bounds) return this;
+      var west, east, south, north;
+      if(Array.isArray(bounds)){
+        west = 180; east = -180; south = 90; north = -90;
+        bounds.forEach(function(p){
+          var lat = Array.isArray(p) ? p[0] : p.lat, lng = Array.isArray(p) ? p[1] : p.lng;
+          if(lng < west) west = lng; if(lng > east) east = lng;
+          if(lat < south) south = lat; if(lat > north) north = lat;
+        });
+      } else { west = bounds.west; east = bounds.east; south = bounds.south; north = bounds.north; }
+      var pad = (opts && opts.padding) ? (Array.isArray(opts.padding) ? opts.padding[0] : opts.padding) : 40;
+      try{
+        this.gl.fitBounds([[west, south], [east, north]],
+          { padding: pad, duration: 600, bearing: 0, pitch: 0, essential: true });
+      }catch(e){}
+      return this;
+    };
+    MapWrap.prototype.invalidateSize = function(){
+      try{ this.gl.resize(); }catch(e){}
+      return this;
+    };
+    MapWrap.prototype.closePopup = function(){
+      if(this.currentPopup){ try{ this.currentPopup.remove(); }catch(e){} this.currentPopup = null; }
+      return this;
+    };
+    MapWrap.prototype.removeLayer = function(layer){
+      if(!layer) return this;
+      try{ layer._removeFrom(this); }catch(e){}
+      return this;
+    };
+    MapWrap.prototype.hkEaseCamera = function(cam){
+      try{
+        this.gl.easeTo({
+          center: [cam.lng, cam.lat],
+          zoom: (typeof cam.zoom === 'number') ? cam.zoom : this.gl.getZoom(),
+          bearing: (typeof cam.bearing === 'number') ? cam.bearing : this.hkBearing(),
+          pitch: (typeof cam.pitch === 'number') ? cam.pitch : this.hkPitch(),
+          padding: { top: cam.paddingTop || 0, bottom: 0, left: 0, right: 0 },
+          duration: cam.duration || 900, essential: true
+        });
+      }catch(e){}
+    };
+    MapWrap.prototype.hkZoomBy = function(delta){
+      try{ this.gl.easeTo({ zoom: this.gl.getZoom() + delta, duration: 300, essential: true }); }catch(e){}
+    };
+    MapWrap.prototype.hkBearing = function(){
+      try{ return (typeof this.gl.getBearing === 'function') ? this.gl.getBearing() : 0; }catch(e){ return 0; }
+    };
+    MapWrap.prototype.hkPitch = function(){
+      try{ return (typeof this.gl.getPitch === 'function') ? this.gl.getPitch() : 0; }catch(e){ return 0; }
+    };
+    MapWrap.prototype.hkNorthUp = function(){
+      var c = null;
+      try{ c = this.gl.getCenter(); }catch(e){}
+      if(!c) return;
+      this.hkEaseCamera({ lat: c.lat, lng: c.lng, bearing: 0, pitch: 0, duration: 500 });
+    };
+
+    function TileLayer(url, opts){
+      this.url = url; this.opts = opts || {};
+      this.handlers = { tileload: [], tileerror: [] };
+    }
+    TileLayer.prototype.on = function(ev, fn){
+      if(this.handlers[ev]) this.handlers[ev].push(fn);
+      return this;
+    };
+    TileLayer.prototype.addTo = function(map){
+      var self = this;
+      map.whenLoaded(function(){
+        if(!map.gl.getSource('hk-osm')){
+          map.gl.addSource('hk-osm', {
+            type: 'raster', tiles: [self.url], tileSize: 256,
+            maxzoom: self.opts.maxZoom || 18,
+            attribution: '© OpenStreetMap contributors'
+          });
+          map.gl.addLayer({ id: 'hk-osm-layer', type: 'raster', source: 'hk-osm' });
+        }
+      });
+      return this;
+    };
+    TileLayer.prototype._removeFrom = function(){};
+
+    function Marker(latlng, opts){
+      this.latlng = Array.isArray(latlng) ? { lat: latlng[0], lng: latlng[1] } : latlng;
+      this.opts = opts || {};
+      this.map = null; this.group = null; this.popupHtml = null; this.popup = null;
+      this.rotation = null; /* v2.0: truck facing, degrees clockwise from north */
+      this.el = document.createElement('div');
+      this.el.className = 'hk-marker';
+      if(this.opts.interactive === false) this.el.style.pointerEvents = 'none';
+      if(typeof this.opts.zIndexOffset === 'number') this.el.style.zIndex = String(500 + this.opts.zIndexOffset);
+      this._renderIcon();
+      var self = this;
+      this.el.addEventListener('click', function(ev){
+        ev.stopPropagation();
+        if(typeof self.opts.onClick === 'function'){ try{ self.opts.onClick(); }catch(e){} }
+        if(self.popupHtml) self.openPopup();
+      });
+      this.glMarker = null;
+    }
+    Marker.prototype._renderIcon = function(){
+      var icon = this.opts.icon;
+      /* v1.9 lesson: NEVER wipe MapLibre's own classes — the icon
+         swap deleting 'maplibregl-marker' pinned the truck to the
+         map's left edge, off the road and off the line. */
+      var keep = [];
+      if(this.el.classList){
+        for(var i = 0; i < this.el.classList.length; i++){
+          var c = this.el.classList[i];
+          if(c.indexOf('maplibregl-') === 0) keep.push(c);
+        }
+      }
+      if(icon && icon.html){
+        this.el.innerHTML = icon.html;
+        this.el.className = 'hk-marker' + (icon.className ? ' ' + icon.className : '') +
+          (keep.length ? ' ' + keep.join(' ') : '');
+      } else {
+        this.el.innerHTML = '<div class="hk-default-pin">📍</div>';
+        this.el.className = 'hk-marker' + (keep.length ? ' ' + keep.join(' ') : '');
+      }
+      this._applyRotation();
+    };
+    /* v2.0: rotate ONLY the inner truck glyph (the badge circle
+       stays put), shortest-arc via CSS transition on .hk-truck-rot.
+       Callers pass heading - mapBearing so the front points along
+       the road however the user has rotated the map. */
+    Marker.prototype._applyRotation = function(){
+      if(this.rotation == null || !this.el.querySelector) return;
+      var rot = this.el.querySelector('.hk-truck-rot');
+      if(rot) rot.style.transform = 'rotate(' + this.rotation + 'deg)';
+    };
+    Marker.prototype.setRotation = function(deg){
+      if(typeof deg !== 'number' || !isFinite(deg)) return this;
+      var next = ((deg % 360) + 360) % 360;
+      if(this.rotation != null){
+        /* keep turning the short way round (350 -> 10 is +20, not -340) */
+        var diff = ((next - this.rotation + 540) % 360) - 180;
+        next = this.rotation + diff;
+      }
+      this.rotation = next;
+      this._applyRotation();
+      return this;
+    };
+    Marker.prototype._ensureGl = function(){
+      if(this.glMarker || !this.map) return;
+      var anchor = (this.opts.icon && this.opts.icon.html) ? 'center' : 'bottom';
+      this.glMarker = new maplibregl.Marker({ element: this.el, anchor: anchor })
+        .setLngLat([this.latlng.lng, this.latlng.lat])
+        .addTo(this.map.gl);
+    };
+    Marker.prototype.addTo = function(target){
+      if(target && target.isLayerGroup){
+        this.group = target;
+        target.markers.push(this);
+        if(target.map){ this.map = target.map; this._ensureGl(); }
+      } else {
+        this.map = target;
+        this._ensureGl();
+      }
+      return this;
+    };
+    Marker.prototype.setLatLng = function(latlng){
+      this.latlng = Array.isArray(latlng) ? { lat: latlng[0], lng: latlng[1] } : latlng;
+      if(this.glMarker) this.glMarker.setLngLat([this.latlng.lng, this.latlng.lat]);
+      return this;
+    };
+    Marker.prototype.getLatLng = function(){ return this.latlng; };
+    Marker.prototype.setIcon = function(icon){
+      this.opts.icon = icon;
+      this._renderIcon();
+      return this;
+    };
+    Marker.prototype.bindPopup = function(html){
+      this.popupHtml = html;
+      return this;
+    };
+    Marker.prototype.openPopup = function(){
+      if(!this.map || !this.popupHtml) return this;
+      var map = this.map;
+      map.closePopup();
+      var popup = new maplibregl.Popup({ closeButton: true, maxWidth: '320px', offset: 24 })
+        .setLngLat([this.latlng.lng, this.latlng.lat])
+        .setHTML(this.popupHtml)
+        .addTo(map.gl);
+      this.popup = popup;
+      map.currentPopup = popup;
+      popup.on('close', function(){
+        if(map.currentPopup === popup) map.currentPopup = null;
+      });
+      map.handlers.popupopen.forEach(function(fn){ try{ fn(); }catch(e){} });
+      return this;
+    };
+    Marker.prototype._removeFrom = function(){
+      if(this.popup){ try{ this.popup.remove(); }catch(e){} this.popup = null; }
+      if(this.glMarker){ try{ this.glMarker.remove(); }catch(e){} this.glMarker = null; }
+      if(this.group){
+        var i = this.group.markers.indexOf(this);
+        if(i >= 0) this.group.markers.splice(i, 1);
+        this.group = null;
+      }
+      this.map = null;
+    };
+
+    function Line(latlngs, opts){
+      this.id = 'hk-line-' + (++lineSeq);
+      this.coords = (latlngs || []).map(function(p){
+        return Array.isArray(p) ? [p[1], p[0]] : [p.lng, p.lat];
+      });
+      this.opts = opts || {};
+      this.map = null;
+    }
+    Line.prototype.addTo = function(map){
+      this.map = map;
+      var self = this;
+      map.whenLoaded(function(){
+        if(self.map !== map) return;
+        if(map.gl.getSource(self.id)) return;
+        map.gl.addSource(self.id, { type: 'geojson', data: {
+          type: 'Feature', geometry: { type: 'LineString', coordinates: self.coords }
+        } });
+        var paint = {
+          'line-color': self.opts.color || '#1a73e8',
+          'line-width': self.opts.weight || 5,
+          'line-opacity': (typeof self.opts.opacity === 'number') ? self.opts.opacity : 0.9
+        };
+        if(self.opts.dashArray){
+          paint['line-dasharray'] = String(self.opts.dashArray).split(/\s+/).map(Number);
+        }
+        map.gl.addLayer({ id: self.id, type: 'line', source: self.id,
+          layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: paint });
+      });
+      return this;
+    };
+    /* Move an existing line without recreating it — the route line
+       is re-anchored to the truck so it always starts where he is. */
+    Line.prototype.setLatLngs = function(latlngs){
+      this.coords = (latlngs || []).map(function(p){
+        return Array.isArray(p) ? [p[1], p[0]] : [p.lng, p.lat];
+      });
+      var self = this, map = this.map;
+      if(!map) return this;
+      map.whenLoaded(function(){
+        if(self.map !== map) return;
+        try{
+          var src = map.gl.getSource(self.id);
+          if(src && typeof src.setData === 'function'){
+            src.setData({ type: 'Feature',
+              geometry: { type: 'LineString', coordinates: self.coords } });
+          }
+        }catch(e){}
+      });
+      return this;
+    };
+    Line.prototype._removeFrom = function(map){
+      var m = map || this.map;
+      this.map = null;
+      if(!m) return;
+      var id = this.id;
+      m.whenLoaded(function(){
+        try{ if(m.gl.getLayer(id)) m.gl.removeLayer(id); }catch(e){}
+        try{ if(m.gl.getSource(id)) m.gl.removeSource(id); }catch(e){}
+      });
+    };
+
+    function LayerGroup(){
+      this.isLayerGroup = true;
+      this.markers = [];
+      this.map = null;
+    }
+    LayerGroup.prototype.addTo = function(map){
+      this.map = map;
+      var self = this;
+      this.markers.forEach(function(mk){ mk.map = map; mk._ensureGl(); });
+      return this;
+    };
+    LayerGroup.prototype.removeLayer = function(marker){
+      if(marker) marker._removeFrom();
+      return this;
+    };
+    LayerGroup.prototype._removeFrom = function(){
+      this.markers.slice().forEach(function(mk){ mk._removeFrom(); });
+      this.map = null;
+    };
+
+    window.L = {
+      map: function(id){ return new MapWrap(id); },
+      tileLayer: function(url, opts){ return new TileLayer(url, opts); },
+      marker: function(latlng, opts){ return new Marker(latlng, opts); },
+      divIcon: function(opts){ return opts || {}; },
+      polyline: function(latlngs, opts){ return new Line(latlngs, opts); },
+      layerGroup: function(){ return new LayerGroup(); }
+    };
+
+    /* ---- v2.0 shared map UI helpers (same look everywhere) ---- */
+    function bearingDeg(from, to){
+      var dLng = (to.lng - from.lng) * Math.PI / 180;
+      var lat1 = from.lat * Math.PI / 180, lat2 = to.lat * Math.PI / 180;
+      var y = Math.sin(dLng) * Math.cos(lat2);
+      var x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLng);
+      return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+    }
+    function smoothHeading(prev, next, factor){
+      if(prev == null || !isFinite(prev)) return next;
+      var diff = ((next - prev + 540) % 360) - 180;
+      return (prev + diff * factor + 360) % 360;
+    }
+    /* Top-down truck, front (blue cab) pointing UP = north, so
+       rotating by the heading makes the front face along the road
+       on every phone (the 🚚 emoji faces sideways and differs per
+       platform, so it cannot show direction honestly). */
+    var TRUCK_SVG = '<svg viewBox="0 0 24 24" width="23" height="23" aria-hidden="true">' +
+      '<rect x="5.5" y="8" width="13" height="12.5" rx="2" fill="#f59e0b" stroke="#92400e" stroke-width="1.2"/>' +
+      '<rect x="7" y="2" width="10" height="6.5" rx="2" fill="#2563eb" stroke="#1e3a8a" stroke-width="1.2"/>' +
+      '<rect x="8.8" y="3.4" width="6.4" height="2.6" rx="1" fill="#bfdbfe"/></svg>';
+    function truckIconHtml(extraClass){
+      return '<div class="hk-truck-badge' + (extraClass ? ' ' + extraClass : '') +
+        '"><div class="hk-truck-rot">' + TRUCK_SVG + '</div></div>';
+    }
+    /* Big round controls, right side, driver-app style:
+       + / − / compass (needle turns with the map, tap = north-up) /
+       blue live button (tap = back to the truck / fit everyone).
+       handlers: {onLive: fn, liveTitle: string} */
+    function addControls(map, container, handlers){
+      handlers = handlers || {};
+      var wrap = document.createElement('div');
+      wrap.className = 'hk-map-ctls';
+      function btn(cls, html, title){
+        var b = document.createElement('button');
+        b.type = 'button'; b.className = 'hk-ctl' + (cls ? ' ' + cls : '');
+        b.innerHTML = html; b.title = title; b.setAttribute('aria-label', title);
+        wrap.appendChild(b);
+        return b;
+      }
+      var zin = btn('', '+', 'Zoom in');
+      var zout = btn('', '−', 'Zoom out');
+      var comp = btn('', '<span class="hk-compass-needle">🧭</span>', 'North up');
+      var live = btn('hk-ctl-live', '◎', handlers.liveTitle || 'Back to live location');
+      zin.addEventListener('click', function(){ map.hkZoomBy(1); });
+      zout.addEventListener('click', function(){ map.hkZoomBy(-1); });
+      comp.addEventListener('click', function(){ map.hkNorthUp(); });
+      live.addEventListener('click', function(){
+        if(typeof handlers.onLive === 'function') handlers.onLive();
+      });
+      container.appendChild(wrap);
+      var needle = comp.querySelector('.hk-compass-needle');
+      return {
+        el: wrap, liveBtn: live,
+        setBearing: function(b){
+          if(needle) needle.style.transform = 'rotate(' + (-(b || 0)) + 'deg)';
+        },
+        setLiveOn: function(on){ live.classList.toggle('hk-off', !on); }
+      };
+    }
+    window.HKMapUI = {
+      bearingDeg: bearingDeg, smoothHeading: smoothHeading,
+      truckSvg: TRUCK_SVG, truckIconHtml: truckIconHtml,
+      addControls: addControls
+    };
+  })();
+</script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
@@ -125,6 +592,45 @@
   var CONNECTED_MS = 90000;
 
   var map = null, markers = {}, lastPeople = [];
+  /* v2.0: same Google-Maps-like fleet map as the driver app.
+     Selecting a driver centres + follows him; dragging/rotating
+     pauses the follow; the blue button fits everyone again.
+     Headings come from the fleet node when published, else from
+     each phone's own movement (old app versions). */
+  var mapCtls = null, followId = null, followPaused = false, fleetFitted = false;
+  var personHeading = {}, personLastPos = {};
+  function distM2(a, b){
+    var R = 6371000, rad = Math.PI / 180;
+    var dLat = (b.lat - a.lat) * rad, dLng = (b.lng - a.lng) * rad;
+    var s = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+      Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+    return 2 * R * Math.asin(Math.min(1, Math.sqrt(s)));
+  }
+  function updatePersonHeading(p){
+    if(typeof p.lat !== 'number' || typeof p.lng !== 'number' || !window.HKMapUI) return;
+    var pos = { lat: p.lat, lng: p.lng };
+    var h = null;
+    if(typeof p.heading === 'number' && isFinite(p.heading))
+      h = ((p.heading % 360) + 360) % 360;
+    else if(personLastPos[p.id] && distM2(personLastPos[p.id], pos) >= 8)
+      h = HKMapUI.bearingDeg(personLastPos[p.id], pos);
+    if(h != null)
+      personHeading[p.id] = HKMapUI.smoothHeading(personHeading[p.id], h, 0.5);
+    personLastPos[p.id] = pos;
+  }
+  function applyMarkerFacing(id){
+    var mk = markers[id];
+    if(mk && personHeading[id] != null && map)
+      mk.setRotation(personHeading[id] - map.hkBearing());
+  }
+  function fitFleet(){
+    if(!map) return;
+    var pts = lastPeople.filter(function(p){
+      return typeof p.lat === 'number' && typeof p.lng === 'number';
+    }).map(function(p){ return [p.lat, p.lng]; });
+    if(pts.length === 1) map.flyTo(pts[0], 15, { duration: 0.6 });
+    else if(pts.length > 1) map.fitBounds(pts, { padding: [50, 50] });
+  }
   var elLogin = document.getElementById('loginView');
   var elApp = document.getElementById('appView');
   var elCount = document.getElementById('connCount');
@@ -264,8 +770,17 @@
       ' · Left: ' + (typeof p.remaining === 'number' ? p.remaining : 0);
   }
   function iconFor(p, connected){
-    var emoji = p.delivering ? '🚚' : (p.role === 'salesman' ? '🧑‍💼' : '📍');
-    return L.divIcon({ className: '', html: '<div class="fleet-marker' + (connected ? '' : ' off') + '">' + emoji + '</div>', iconSize: [30, 30], iconAnchor: [15, 15] });
+    /* v2.0: delivering drivers are the same top-down truck badge
+       as everywhere else, rotating to their travel direction;
+       salesmen / free drivers keep their emoji in a matching
+       round badge. Offline = grey, as before. */
+    var html;
+    if(p.delivering && window.HKMapUI) html = HKMapUI.truckIconHtml(connected ? '' : 'off');
+    else {
+      var emoji = p.role === 'salesman' ? '🧑‍💼' : '📍';
+      html = '<div class="hk-person-badge' + (connected ? '' : ' off') + '">' + emoji + '</div>';
+    }
+    return L.divIcon({ className: '', html: html, iconSize: [38, 38], iconAnchor: [19, 19] });
   }
   function ensureMap(){
     if(map || typeof L === 'undefined') return;
@@ -274,9 +789,32 @@
       maxZoom: 18,
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors'
     }).addTo(map);
+    if(window.HKMapUI){
+      mapCtls = HKMapUI.addControls(map, document.getElementById('fleetMap'), {
+        liveTitle: 'Fit everyone on the map',
+        onLive: function(){
+          followId = null; followPaused = false;
+          if(mapCtls) mapCtls.setLiveOn(true);
+          fitFleet();
+        }
+      });
+      mapCtls.setLiveOn(true);
+    }
+    map.hkOnGesture = function(){
+      if(followId && !followPaused){
+        followPaused = true;
+        if(mapCtls) mapCtls.setLiveOn(false);
+      }
+    };
+    map.hkOnRotate = function(b){
+      if(mapCtls) mapCtls.setBearing(b);
+      Object.keys(markers).forEach(applyMarkerFacing);
+    };
   }
   function focusPerson(p){
     if(!map || typeof p.lat !== 'number' || typeof p.lng !== 'number') return;
+    followId = p.id; followPaused = false;
+    if(mapCtls) mapCtls.setLiveOn(true);
     try{ map.flyTo([p.lat, p.lng], 16, { duration: 0.6 }); }catch(e){ map.setView([p.lat, p.lng], 16); }
   }
   function removePerson(p){
@@ -446,21 +984,38 @@
       if(typeof p.lat === 'number' && typeof p.lng === 'number' && map){
         seen[p.id] = true;
         var st = statusOf(p, now);
+        updatePersonHeading(p);
         var mk = markers[p.id];
         if(!mk){
-          mk = L.marker([p.lat, p.lng], { icon: iconFor(p, conn) }).addTo(map);
-          mk.on('click', function(){ focusPerson(p); });
+          (function(person){
+            mk = L.marker([person.lat, person.lng], {
+              icon: iconFor(person, conn),
+              onClick: function(){ focusPerson(person); }
+            }).addTo(map);
+          })(p);
           markers[p.id] = mk;
         } else {
           mk.setLatLng([p.lat, p.lng]);
           try{ mk.setIcon(iconFor(p, conn)); }catch(e){}
         }
+        applyMarkerFacing(p.id);
         mk.bindPopup('<strong>' + escapeHtml(p.name || p.id) + '</strong><br>' + escapeHtml(st.text));
       }
     });
     Object.keys(markers).forEach(function(id){
       if(!seen[id]){ try{ map.removeLayer(markers[id]); }catch(e){} delete markers[id]; }
     });
+    /* v2.0 camera: fit everyone once on first data; afterwards
+       follow the selected driver until the GM drags the map. */
+    if(map && !fleetFitted && Object.keys(seen).length){
+      fleetFitted = true;
+      fitFleet();
+    } else if(map && followId && !followPaused){
+      var fp = null;
+      lastPeople.forEach(function(p){ if(p.id === followId) fp = p; });
+      if(fp && typeof fp.lat === 'number' && typeof fp.lng === 'number')
+        map.hkEaseCamera({ lat: fp.lat, lng: fp.lng, duration: 900 });
+    }
     elCount.textContent = 'Connected now: ' + connected;
     elPins.textContent = 'Pins today: ' + pinsTotal;
     elMsg.textContent = lastPeople.length ? ('Updated ' + new Date(now).toLocaleTimeString()) : 'Nobody has logged in yet.';
@@ -539,7 +1094,9 @@
     render: render, pollNow: poll, refreshChats: refreshChats,
     chats: function(){ return chatData; },
     people: function(){ return lastPeople; },
-    markers: function(){ return markers; }
+    markers: function(){ return markers; },
+    headingOf: function(id){ return (personHeading[id] == null) ? null : personHeading[id]; },
+    followingId: function(){ return followPaused ? null : followId; }
   };
   window.HKPanel = {
     signedIn: function(){ return signedIn; },
