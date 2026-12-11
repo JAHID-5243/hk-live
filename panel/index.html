@@ -41,6 +41,20 @@
   #adminUid{font-size:.78rem;color:rgba(255,255,255,.78);}
   #signOutBtn{background:#fff;color:#0b5fa5;border:none;border-radius:999px;padding:7px 16px;font-weight:800;cursor:pointer;font-size:.95rem;}
   #signOutBtn:hover{background:#e3effa;}
+  #changePwBtn{background:transparent;color:#fff;border:1.5px solid rgba(255,255,255,.85);border-radius:999px;padding:6px 15px;font-weight:800;cursor:pointer;font-size:.95rem;}
+  #changePwBtn:hover{background:rgba(255,255,255,.16);}
+  /* ---- v2.2: password self-service (forgot + change) ---- */
+  #pwCard{display:none;max-width:900px;margin:14px auto 0;padding:0 14px;}
+  #pwCard .pw-inner{background:#fff;border:1px solid #d7e5e2;border-radius:14px;padding:16px 18px;}
+  #pwCard h3{margin:0 0 6px;font-size:1.15rem;color:#0b3d66;}
+  #pwCard label{display:block;font-weight:700;font-size:.95rem;margin:12px 0 5px;}
+  #pwCard input{width:100%;max-width:420px;padding:12px;border:1px solid #b9cfd6;border-radius:10px;font-size:1.05rem;}
+  #pwCard .pw-btns{display:flex;gap:10px;margin-top:16px;flex-wrap:wrap;}
+  #pwSaveBtn{padding:12px 26px;border:none;border-radius:10px;background:#0b5fa5;color:#fff;font-weight:800;font-size:1.02rem;cursor:pointer;}
+  #pwCancelBtn{padding:12px 22px;border:1.5px solid #b9cfd6;border-radius:10px;background:#fff;color:#173a35;font-weight:800;font-size:1.02rem;cursor:pointer;}
+  #pwMsg{display:none;font-weight:700;margin-top:13px;font-size:.97rem;}
+  #forgotBtn{display:block;width:100%;margin-top:14px;padding:6px;border:none;background:none;color:#0b5fa5;font-weight:800;font-size:.98rem;cursor:pointer;text-decoration:underline;}
+  #loginOk{display:none;color:#1e6b34;background:#e8f3e2;border:1px solid #b7d9a8;border-radius:10px;padding:9px 11px;margin-top:14px;font-size:.95rem;font-weight:700;}
   #fleetMap{position:relative;height:52vh;min-height:320px;background:#dfeae8;overflow:hidden;}
   #fleetList{max-width:900px;margin:0 auto;padding:14px 14px 30px;}
   .person{display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:#fff;border:1px solid #d7e5e2;border-radius:14px;padding:12px 14px;margin-bottom:10px;cursor:pointer;}
@@ -101,7 +115,9 @@
     <label for="loginPassword">Password</label>
     <input id="loginPassword" type="password" autocomplete="current-password" required />
     <button type="submit" id="loginBtn">Sign in</button>
+    <button type="button" id="forgotBtn">Forgot password?</button>
     <div id="loginError"></div>
+    <div id="loginOk"></div>
     <div id="loginNote"></div>
   </form>
 </section>
@@ -114,8 +130,19 @@
     <div id="connCount">Connected now: 0</div>
     <div id="fleetPins">Pins today: 0</div>
     <div id="panelMsg">Loading…</div>
-    <div id="userBox"><span id="userEmail"></span><button type="button" id="signOutBtn">Sign out</button><span id="adminUid"></span></div>
+    <div id="userBox"><span id="userEmail"></span><button type="button" id="changePwBtn">Change password</button><button type="button" id="signOutBtn">Sign out</button><span id="adminUid"></span></div>
   </header>
+  <div id="pwCard"><div class="pw-inner">
+    <h3>Change password</h3>
+    <label for="pwCurrent">Current password</label>
+    <input id="pwCurrent" type="password" autocomplete="current-password" />
+    <label for="pwNew">New password (at least 6 characters)</label>
+    <input id="pwNew" type="password" autocomplete="new-password" />
+    <label for="pwConfirm">Type the new password again</label>
+    <input id="pwConfirm" type="password" autocomplete="new-password" />
+    <div class="pw-btns"><button type="button" id="pwSaveBtn">Save new password</button><button type="button" id="pwCancelBtn">Cancel</button></div>
+    <div id="pwMsg"></div>
+  </div></div>
   <div id="fleetMap"></div>
   <div id="fleetList"></div>
 </div>
@@ -660,6 +687,7 @@
     if(refreshTimer){ clearTimeout(refreshTimer); refreshTimer = null; }
     elApp.style.display = 'none';
     elLogin.style.display = '';
+    if(typeof elPwCard !== 'undefined' && elPwCard) elPwCard.style.display = 'none';
     if(note){ elLoginNote.textContent = note; elLoginNote.style.display = 'block'; }
   }
   function showApp(email, uid){
@@ -734,6 +762,7 @@
   document.getElementById('loginForm').addEventListener('submit', function(ev){
     ev.preventDefault();
     elLoginError.style.display = 'none';
+    document.getElementById('loginOk').style.display = 'none';
     if(!auth){ return; }
     var email = document.getElementById('loginEmail').value.trim();
     var pw = document.getElementById('loginPassword').value;
@@ -744,6 +773,80 @@
   });
   document.getElementById('signOutBtn').addEventListener('click', function(){
     if(auth) auth.signOut().catch(function(){});
+  });
+
+  /* ================= password self-service (v2.2) =================
+     Forgot password: reset email to the address typed in the
+     login card. Firebase may answer success even for an unknown
+     address, so the wording never claims the account exists.
+     Change password: reauthenticate with the current password,
+     then updatePassword — the GM sets his own password, nobody
+     else ever sees it. */
+  var elLoginOk = document.getElementById('loginOk');
+  document.getElementById('forgotBtn').addEventListener('click', function(){
+    elLoginError.style.display = 'none';
+    elLoginOk.style.display = 'none';
+    var email = document.getElementById('loginEmail').value.trim();
+    if(!email){
+      elLoginError.textContent = 'Type your email first, then tap "Forgot password?" again.';
+      elLoginError.style.display = 'block';
+      return;
+    }
+    if(!auth || typeof auth.sendPasswordResetEmail !== 'function'){
+      elLoginError.textContent = 'Password reset is not available right now — check the connection and reload this page.';
+      elLoginError.style.display = 'block';
+      return;
+    }
+    auth.sendPasswordResetEmail(email).then(function(){
+      elLoginOk.textContent = 'If this email has a panel account, a reset link has been sent to it. Open the email and follow the link to set a new password.';
+      elLoginOk.style.display = 'block';
+    }).catch(function(err){
+      elLoginError.textContent = (err && err.message) ? err.message : 'Could not send the reset email — please try again.';
+      elLoginError.style.display = 'block';
+    });
+  });
+
+  var elPwCard = document.getElementById('pwCard');
+  var elPwMsg = document.getElementById('pwMsg');
+  function pwShowMsg(text, ok){
+    elPwMsg.textContent = text;
+    elPwMsg.style.color = ok ? '#1e6b34' : '#b03a2e';
+    elPwMsg.style.display = 'block';
+  }
+  function pwClose(){
+    elPwCard.style.display = 'none';
+    document.getElementById('pwCurrent').value = '';
+    document.getElementById('pwNew').value = '';
+    document.getElementById('pwConfirm').value = '';
+    elPwMsg.style.display = 'none';
+  }
+  document.getElementById('changePwBtn').addEventListener('click', function(){
+    if(elPwCard.style.display === 'block'){ pwClose(); return; }
+    elPwCard.style.display = 'block';
+    elPwMsg.style.display = 'none';
+    document.getElementById('pwCurrent').focus();
+  });
+  document.getElementById('pwCancelBtn').addEventListener('click', pwClose);
+  document.getElementById('pwSaveBtn').addEventListener('click', function(){
+    var cur = document.getElementById('pwCurrent').value;
+    var nw = document.getElementById('pwNew').value;
+    var cf = document.getElementById('pwConfirm').value;
+    if(!auth || !auth.currentUser){ pwShowMsg('Please sign in again first.', false); return; }
+    if(!cur){ pwShowMsg('Type your current password.', false); return; }
+    if(nw.length < 6){ pwShowMsg('The new password must be at least 6 characters.', false); return; }
+    if(nw !== cf){ pwShowMsg('The new password and the repeated password do not match.', false); return; }
+    var user = auth.currentUser;
+    var cred = firebase.auth.EmailAuthProvider.credential(user.email, cur);
+    user.reauthenticateWithCredential(cred).then(function(){
+      return user.updatePassword(nw);
+    }).then(function(){
+      document.getElementById('pwCurrent').value = '';
+      document.getElementById('pwNew').value = '';
+      document.getElementById('pwConfirm').value = '';
+      pwShowMsg('Password changed ✓ Use the new password next time you sign in.', true);
+    }).catch(function(err){
+      pwShowMsg((err && err.message) ? err.message : 'Could not change the password — please try again.', false);
+    });
   });
 
   /* ================= fleet view ================= */
