@@ -104,6 +104,22 @@
   .fb-when{color:#4c6660;font-size:.88rem;}
   .fb-comment{margin-top:3px;overflow-wrap:anywhere;}
   .empty-note{text-align:center;color:#4c6660;padding:26px 10px;font-size:1.05rem;}
+  /* Accident Alert banners: flashing red (active) / grey (test) */
+  #alertBox{max-width:900px;margin:0 auto;padding:14px 14px 0;}
+  .alert-banner{border-radius:16px;padding:16px 18px;margin-bottom:12px;color:#fff;}
+  .alert-banner.active{background:#b71c1c;animation:alertFlash 1s steps(2,start) infinite;}
+  .alert-banner.test{background:#607d8b;}
+  @keyframes alertFlash{50%{background:#e53935;}}
+  .alert-banner h3{margin:0 0 6px;font-size:1.35rem;}
+  .alert-banner .alert-meta{font-weight:700;font-size:1.02rem;line-height:1.5;}
+  .alert-btns{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px;}
+  .alert-btns a,.alert-btns button{
+    border:none;border-radius:12px;padding:13px 20px;font-weight:800;font-size:1.05rem;
+    font-family:inherit;cursor:pointer;text-decoration:none;display:inline-block;}
+  .alert-call{background:#fff;color:#b71c1c;}
+  .alert-wa{background:#25d366;color:#fff;}
+  .alert-map{background:#0b5fa5;color:#fff;}
+  .alert-resolve{background:transparent;color:#fff;border:2px solid #fff !important;}
   /* ---- GM login card (the ONLY thing visible while signed out) ---- */
   #loginView{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;background:linear-gradient(160deg,#0b5fa5,#083d6b);}
   .login-card{background:#fff;border-radius:20px;padding:30px 28px;max-width:380px;width:100%;box-shadow:0 18px 50px rgba(0,0,0,.35);text-align:center;}
@@ -170,6 +186,7 @@
     <div class="pw-btns"><button type="button" id="pwSaveBtn" data-i18n="pwSave">Save new password</button><button type="button" id="pwCancelBtn" data-i18n="cancel">Cancel</button></div>
     <div id="pwMsg"></div>
   </div></div>
+  <div id="alertBox"></div>
   <div id="fleetMap"></div>
   <div id="fleetList"></div>
   <div id="feedbackBox"></div>
@@ -686,7 +703,14 @@
       feedbackEmpty: 'No customer feedback yet. After a delivery, the customer taps a face on their link.',
       updated: 'Updated {t}', nobodyYet: 'Nobody has logged in yet.',
       noPhones: 'No phones yet. When a driver or salesman logs in on the app, he appears here at once.',
-      remove: 'Remove', serverRetry: 'Could not reach the server — retrying…'
+      remove: 'Remove', serverRetry: 'Could not reach the server — retrying…',
+      alertTitle: '🚨 ACCIDENT ALERT — {name}',
+      alertTestTitle: '🧪 TEST alert — {name} (not real)',
+      alertMeta: '{time} · {name} · {phone}',
+      alertEmergency: 'Family: {name} {phone}',
+      alertCall: '📞 Call driver', alertWhatsApp: 'WhatsApp driver',
+      alertMap: '🗺️ Show on map', alertResolve: '✓ Mark resolved',
+      alertResolveFail: 'Could not mark the alert resolved — please try again.'
     },
     ar: {
       loginSub: 'لوحة الأسطول — تسجيل دخول المدير', email: 'البريد الإلكتروني', password: 'كلمة المرور',
@@ -724,7 +748,14 @@
       feedbackEmpty: 'لا تقييم من العملاء بعد. بعد التوصيل، يضغط العميل على وجه في رابطه.',
       updated: 'تم التحديث {t}', nobodyYet: 'لم يسجّل أحد الدخول بعد.',
       noPhones: 'لا هواتف بعد. عندما يسجّل سائق أو مندوب الدخول في التطبيق، يظهر هنا فورًا.',
-      remove: 'إزالة', serverRetry: 'تعذّر الوصول إلى الخادم — إعادة المحاولة…'
+      remove: 'إزالة', serverRetry: 'تعذّر الوصول إلى الخادم — إعادة المحاولة…',
+      alertTitle: '🚨 تنبيه حادث — {name}',
+      alertTestTitle: '🧪 تنبيه اختبار — {name} (غير حقيقي)',
+      alertMeta: '{time} · {name} · {phone}',
+      alertEmergency: 'العائلة: {name} {phone}',
+      alertCall: '📞 اتصل بالسائق', alertWhatsApp: 'واتساب السائق',
+      alertMap: '🗺️ إظهار على الخريطة', alertResolve: '✓ تم الحل',
+      alertResolveFail: 'تعذّر وضع علامة تم الحل على التنبيه — حاول مرة أخرى.'
     },
     zh: {
       loginSub: '车队面板 — 总经理登录', email: '邮箱', password: '密码',
@@ -762,7 +793,14 @@
       feedbackEmpty: '暂无客户反馈。配送后，客户会在链接上点击表情。',
       updated: '已更新 {t}', nobodyYet: '还没有人登录。',
       noPhones: '暂无手机。司机或销售员在应用登录后，会立即出现在这里。',
-      remove: '移除', serverRetry: '无法连接服务器 — 正在重试…'
+      remove: '移除', serverRetry: '无法连接服务器 — 正在重试…',
+      alertTitle: '🚨 事故警报 — {name}',
+      alertTestTitle: '🧪 测试警报 — {name}（非真实）',
+      alertMeta: '{time} · {name} · {phone}',
+      alertEmergency: '家人：{name} {phone}',
+      alertCall: '📞 致电司机', alertWhatsApp: 'WhatsApp 司机',
+      alertMap: '🗺️ 在地图上显示', alertResolve: '✓ 标记已解决',
+      alertResolveFail: '无法标记警报已解决 — 请重试。'
     }
   };
   var panelLang = 'en';
@@ -789,7 +827,7 @@
     try{ localStorage.setItem('hk_panel_lang_v1', lang); }catch(e){}
     applyPanelLang();
     /* dynamic lists carry the language — rebuild them now */
-    fbSig = null; chatSigs = {};
+    fbSig = null; chatSigs = {}; alertSig = null;
     if(signedIn) render(lastPeople, Date.now());
   }
 
@@ -1422,6 +1460,152 @@
     box.appendChild(card);
   }
 
+  /* Accident Alert: fleet/<id>/alert {type:'accident', source,
+     ts, lat, lng, driverName, phone, emergencyName,
+     emergencyPhone, status:'active'|'test'|'resolved'} written
+     by the driver app when the 60 s "Are you OK?" countdown ends
+     unanswered. Active = flashing red banner + beep on arrival;
+     test = grey (Jahid's safe trial); resolved = hidden. The
+     GM resolves with a PATCH on the alert child only — feedback
+     and fleet fields are siblings and survive. */
+  var alertSig = null;
+  var alertSeenTs = {};   /* driverId -> newest alert ts already beeped/baselined */
+  var alertBaselineDone = false;
+  function alertList(people){
+    var out = [];
+    (people || []).forEach(function(p){
+      var a = (p && p.alert && typeof p.alert === 'object') ? p.alert : null;
+      if(!a || a.type !== 'accident') return;
+      if(a.status !== 'active' && a.status !== 'test') return;
+      out.push({ person: p, alert: a });
+    });
+    out.sort(function(x, y){ return (y.alert.ts || 0) - (x.alert.ts || 0); });
+    return out;
+  }
+  function alertBeep(){
+    try{
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if(!AC) return;
+      if(!alertBeep._ac) alertBeep._ac = new AC();
+      var ac = alertBeep._ac;
+      if(ac.resume) ac.resume();
+      [0, 0.45, 0.9].forEach(function(off){
+        var o = ac.createOscillator(), g = ac.createGain();
+        o.type = 'square'; o.frequency.value = 988;
+        g.gain.value = 0.14;
+        o.connect(g); g.connect(ac.destination);
+        o.start(ac.currentTime + off); o.stop(ac.currentTime + off + 0.35);
+      });
+    }catch(e){}
+  }
+  function resolveAlert(p){
+    if(!signedIn || !idToken || !p || !p.id) return Promise.resolve();
+    return fetch(HK_FIREBASE_BASE + '/fleet/' + encodeURIComponent(p.id) +
+        '/alert.json?auth=' + encodeURIComponent(idToken), {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: 'resolved', resolvedAt: Date.now() })
+      })
+      .then(function(r){
+        if(r.status === 401){ expireSession(); return; }
+        if(!r.ok) throw new Error('resolve failed');
+        /* optimistic: hide now, next poll confirms */
+        lastPeople.forEach(function(x){
+          if(x.id === p.id && x.alert) x.alert.status = 'resolved';
+        });
+        alertSig = null;
+        render(lastPeople, Date.now());
+      })
+      .catch(function(){ elMsg.textContent = PT('alertResolveFail'); });
+  }
+  function renderAlerts(people){
+    var box = document.getElementById('alertBox');
+    if(!box) return;
+    var list = alertList(people);
+    /* Beep once per NEW active alert. The first render only
+       baselines (an alert already there at sign-in is shown
+       flashing, but the beep is for alerts arriving while the
+       panel is open). Test alerts never beep. */
+    var beep = false;
+    list.forEach(function(item){
+      var id = item.person.id, ts = item.alert.ts || 0;
+      if(alertBaselineDone && item.alert.status === 'active' &&
+         ts > (alertSeenTs[id] || 0)) beep = true;
+      if(ts > (alertSeenTs[id] || 0)) alertSeenTs[id] = ts;
+    });
+    /* Baseline only on the first render that actually has fleet
+       data — the empty pre-poll render must not make pre-existing
+       alerts look "new" (and beep) when they first load. */
+    if((people || []).length) alertBaselineDone = true;
+    if(beep) alertBeep();
+    var sig = list.map(function(item){
+      var a = item.alert;
+      return item.person.id + ':' + a.status + ':' + (a.ts || 0) + ':' +
+        (a.lat == null ? '' : a.lat) + ',' + (a.lng == null ? '' : a.lng);
+    }).join('|');
+    if(sig === alertSig) return; /* poll re-renders must not flicker */
+    alertSig = sig;
+    box.innerHTML = '';
+    list.forEach(function(item){
+      var p = item.person, a = item.alert;
+      var banner = document.createElement('div');
+      banner.className = 'alert-banner ' + (a.status === 'test' ? 'test' : 'active');
+      banner.setAttribute('data-alert-id', p.id);
+      var h = document.createElement('h3');
+      h.textContent = PT(a.status === 'test' ? 'alertTestTitle' : 'alertTitle',
+        { name: a.driverName || p.name || p.id });
+      banner.appendChild(h);
+      var meta = document.createElement('div');
+      meta.className = 'alert-meta';
+      meta.textContent = PT('alertMeta', {
+        time: a.ts ? new Date(a.ts).toLocaleString([], { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '',
+        name: a.driverName || p.name || p.id,
+        phone: a.phone || p.phone || '' });
+      banner.appendChild(meta);
+      if(a.emergencyName || a.emergencyPhone){
+        var em = document.createElement('div');
+        em.className = 'alert-meta';
+        em.textContent = PT('alertEmergency', {
+          name: a.emergencyName || '', phone: a.emergencyPhone || '' });
+        banner.appendChild(em);
+      }
+      var btns = document.createElement('div');
+      btns.className = 'alert-btns';
+      var phone = a.phone || p.phone || '';
+      if(phone){
+        var call = document.createElement('a');
+        call.className = 'alert-call';
+        call.href = 'tel:' + phone.replace(/[^0-9+]/g, '');
+        call.textContent = PT('alertCall');
+        btns.appendChild(call);
+        var wa = document.createElement('a');
+        wa.className = 'alert-wa';
+        wa.href = 'https://wa.me/' + phone.replace(/[^0-9]/g, '');
+        wa.target = '_blank'; wa.rel = 'noopener';
+        wa.textContent = PT('alertWhatsApp');
+        btns.appendChild(wa);
+      }
+      var mapBtn = document.createElement('button');
+      mapBtn.type = 'button'; mapBtn.className = 'alert-map';
+      mapBtn.textContent = PT('alertMap');
+      mapBtn.addEventListener('click', function(){
+        focusPerson({ id: p.id,
+          lat: (typeof a.lat === 'number') ? a.lat : p.lat,
+          lng: (typeof a.lng === 'number') ? a.lng : p.lng });
+        var fm = document.getElementById('fleetMap');
+        if(fm && fm.scrollIntoView) fm.scrollIntoView();
+      });
+      btns.appendChild(mapBtn);
+      var res = document.createElement('button');
+      res.type = 'button'; res.className = 'alert-resolve';
+      res.textContent = PT('alertResolve');
+      res.setAttribute('data-resolve-id', p.id);
+      res.addEventListener('click', function(){ resolveAlert(p); });
+      btns.appendChild(res);
+      banner.appendChild(btns);
+      box.appendChild(banner);
+    });
+  }
+
   function render(people, now){
     lastPeople = people || [];
     ensureMap();
@@ -1467,6 +1651,7 @@
       if(fp && typeof fp.lat === 'number' && typeof fp.lng === 'number')
         map.hkEaseCamera({ lat: fp.lat, lng: fp.lng, duration: 900 });
     }
+    renderAlerts(lastPeople);
     elCount.textContent = PT('connectedNow', { n: connected });
     elPins.textContent = PT('pinsToday', { n: pinsTotal });
     elMsg.textContent = lastPeople.length ? PT('updated', { t: new Date(now).toLocaleTimeString() }) : PT('nobodyYet');
@@ -1552,7 +1737,8 @@
     markers: function(){ return markers; },
     headingOf: function(id){ return (personHeading[id] == null) ? null : personHeading[id]; },
     followingId: function(){ return followPaused ? null : followId; },
-    feedbackAvg: feedbackAvg, feedbackList: feedbackList, faceText: faceText
+    feedbackAvg: feedbackAvg, feedbackList: feedbackList, faceText: faceText,
+    alertList: alertList, renderAlerts: renderAlerts, resolveAlert: resolveAlert
   };
   window.HKPanel = {
     setLang: setPanelLang, lang: function(){ return panelLang; }, strings: PSTR, trDetect: hkTrDetect, trMsgLang: hkTrMsgLang,
