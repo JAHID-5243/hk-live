@@ -86,6 +86,16 @@
   .rm-btn:hover{background:#fbe0dd;}
   .fleet-marker{font-size:26px;line-height:26px;text-align:center;text-shadow:0 1px 4px rgba(0,0,0,.4);}
   .fleet-marker.off{filter:grayscale(1);opacity:.5;}
+  /* v2.3: customer star feedback (average per driver + recent list) */
+  #feedbackBox{max-width:900px;margin:0 auto;padding:0 14px 34px;}
+  .fb-card{background:#fff;border:1px solid #d7e5e2;border-radius:14px;padding:14px 16px;}
+  .fb-card h3{margin:0 0 10px;font-size:1.15rem;}
+  .fb-row{border-top:1px solid #e3eeeb;padding:9px 2px;}
+  .fb-row:first-of-type{border-top:none;}
+  .fb-stars{color:#f5a623;font-size:1.1rem;letter-spacing:2px;}
+  .fb-who{font-weight:800;}
+  .fb-when{color:#4c6660;font-size:.88rem;}
+  .fb-comment{margin-top:3px;overflow-wrap:anywhere;}
   .empty-note{text-align:center;color:#4c6660;padding:26px 10px;font-size:1.05rem;}
   /* ---- GM login card (the ONLY thing visible while signed out) ---- */
   #loginView{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;background:linear-gradient(160deg,#0b5fa5,#083d6b);}
@@ -145,6 +155,7 @@
   </div></div>
   <div id="fleetMap"></div>
   <div id="fleetList"></div>
+  <div id="feedbackBox"></div>
 </div>
 
 <script src="maplibre-gl.js"></script>
@@ -1074,6 +1085,79 @@
     }).then(function(){ return refreshChats(); }).catch(function(){});
   }
 
+  /* v2.3: customer star feedback lives at
+     fleet/<driverId>/feedback/<token> = {stars, comment, ts},
+     written by the customer viewer after delivery (fleet read is
+     admin-only, so only this signed-in panel sees it). All text
+     renders through textContent — comments are customer input. */
+  function feedbackList(p){
+    var out = [];
+    var fb = (p && p.feedback && typeof p.feedback === 'object') ? p.feedback : null;
+    if(!fb) return out;
+    Object.keys(fb).forEach(function(k){
+      var f = fb[k];
+      if(f && typeof f === 'object' && typeof f.stars === 'number' && f.stars >= 1 && f.stars <= 5){
+        out.push({ token: k, stars: Math.round(f.stars),
+          comment: (typeof f.comment === 'string') ? f.comment : '',
+          ts: (typeof f.ts === 'number') ? f.ts : 0,
+          driverName: (p && p.name) || (p && p.id) || '' });
+      }
+    });
+    return out;
+  }
+  function feedbackAvg(p){
+    var list = feedbackList(p);
+    if(!list.length) return null;
+    var sum = 0;
+    list.forEach(function(f){ sum += f.stars; });
+    return { avg: sum / list.length, count: list.length };
+  }
+  function starsText(n){
+    var s = '';
+    for(var i = 1; i <= 5; i++) s += (i <= n) ? '★' : '☆';
+    return s;
+  }
+  var fbSig = null;
+  function renderFeedback(people){
+    var box = document.getElementById('feedbackBox');
+    if(!box) return;
+    var all = [];
+    (people || []).forEach(function(p){ all = all.concat(feedbackList(p)); });
+    all.sort(function(a, b){ return b.ts - a.ts; });
+    var sig = all.map(function(f){ return f.token + ':' + f.stars + ':' + f.ts + ':' + f.comment; }).join('|');
+    if(sig === fbSig) return; /* poll re-renders must not flicker */
+    fbSig = sig;
+    box.innerHTML = '';
+    var card = document.createElement('div'); card.className = 'fb-card';
+    var h = document.createElement('h3');
+    h.textContent = '⭐ Customer feedback' + (all.length ? ' (' + all.length + ')' : '');
+    card.appendChild(h);
+    if(!all.length){
+      var empty = document.createElement('div'); empty.className = 'chat-empty';
+      empty.textContent = 'No customer feedback yet. After a delivery, the customer can give stars on their link.';
+      card.appendChild(empty);
+    }
+    all.slice(0, 20).forEach(function(f){
+      var row = document.createElement('div'); row.className = 'fb-row';
+      var head = document.createElement('div');
+      var st = document.createElement('span'); st.className = 'fb-stars';
+      st.textContent = starsText(f.stars) + ' ';
+      var who = document.createElement('span'); who.className = 'fb-who';
+      who.textContent = f.driverName;
+      var when = document.createElement('span'); when.className = 'fb-when';
+      when.textContent = f.ts ? (' · ' + new Date(f.ts).toLocaleString([], { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })) : '';
+      head.appendChild(st); head.appendChild(who); head.appendChild(when);
+      row.appendChild(head);
+      if(f.comment){
+        var cm = document.createElement('div'); cm.className = 'fb-comment';
+        cm.textContent = f.comment;
+        row.appendChild(cm);
+      }
+      card.appendChild(row);
+    });
+    box.appendChild(card);
+  }
+
   function render(people, now){
     lastPeople = people || [];
     ensureMap();
@@ -1128,6 +1212,7 @@
       empty.className = 'empty-note';
       empty.textContent = 'No phones yet. When a driver or salesman logs in on the app, he appears here at once.';
       elList.appendChild(empty);
+      renderFeedback(lastPeople);
       return;
     }
     /* Connected first, then by name. */
@@ -1147,9 +1232,11 @@
       var mid = document.createElement('div');
       var nm = document.createElement('div'); nm.className = 'nm'; nm.textContent = p.name || p.id;
       var meta = document.createElement('div'); meta.className = 'meta';
+      var fbAvg = feedbackAvg(p);
       meta.textContent = (p.role === 'salesman' ? 'Salesman' : 'Driver') +
         (p.phone ? ' · ' + p.phone : '') +
-        (typeof p.battery === 'number' ? ' · 🔋 ' + p.battery + '%' : '');
+        (typeof p.battery === 'number' ? ' · 🔋 ' + p.battery + '%' : '') +
+        (fbAvg ? ' · ★ ' + fbAvg.avg.toFixed(1) + ' (' + fbAvg.count + ')' : '');
       mid.appendChild(nm); mid.appendChild(meta);
       var stBox = document.createElement('div'); stBox.className = 'st';
       stBox.textContent = st.text;
@@ -1166,6 +1253,7 @@
       row.addEventListener('click', function(){ focusPerson(p); });
       elList.appendChild(row);
     });
+    renderFeedback(lastPeople);
     refreshChats();
   }
   function escapeHtml(s){
@@ -1199,7 +1287,8 @@
     people: function(){ return lastPeople; },
     markers: function(){ return markers; },
     headingOf: function(id){ return (personHeading[id] == null) ? null : personHeading[id]; },
-    followingId: function(){ return followPaused ? null : followId; }
+    followingId: function(){ return followPaused ? null : followId; },
+    feedbackAvg: feedbackAvg, feedbackList: feedbackList
   };
   window.HKPanel = {
     signedIn: function(){ return signedIn; },
