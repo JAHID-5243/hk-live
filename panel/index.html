@@ -86,13 +86,13 @@
   .rm-btn:hover{background:#fbe0dd;}
   .fleet-marker{font-size:26px;line-height:26px;text-align:center;text-shadow:0 1px 4px rgba(0,0,0,.4);}
   .fleet-marker.off{filter:grayscale(1);opacity:.5;}
-  /* v2.3: customer star feedback (average per driver + recent list) */
+  /* v2.4: customer emoji-face feedback (average per driver + recent list) */
   #feedbackBox{max-width:900px;margin:0 auto;padding:0 14px 34px;}
   .fb-card{background:#fff;border:1px solid #d7e5e2;border-radius:14px;padding:14px 16px;}
   .fb-card h3{margin:0 0 10px;font-size:1.15rem;}
   .fb-row{border-top:1px solid #e3eeeb;padding:9px 2px;}
   .fb-row:first-of-type{border-top:none;}
-  .fb-stars{color:#f5a623;font-size:1.1rem;letter-spacing:2px;}
+  .fb-face{font-size:1.5rem;line-height:1;}
   .fb-who{font-weight:800;}
   .fb-when{color:#4c6660;font-size:.88rem;}
   .fb-comment{margin-top:3px;overflow-wrap:anywhere;}
@@ -1085,7 +1085,7 @@
     }).then(function(){ return refreshChats(); }).catch(function(){});
   }
 
-  /* v2.3: customer star feedback lives at
+  /* v2.4: customer emoji-face feedback lives at
      fleet/<driverId>/feedback/<token> = {stars, comment, ts},
      written by the customer viewer after delivery (fleet read is
      admin-only, so only this signed-in panel sees it). All text
@@ -1112,10 +1112,10 @@
     list.forEach(function(f){ sum += f.stars; });
     return { avg: sum / list.length, count: list.length };
   }
-  function starsText(n){
-    var s = '';
-    for(var i = 1; i <= 5; i++) s += (i <= n) ? '★' : '☆';
-    return s;
+  var FB_FACES = ['😡', '🙁', '🙂', '😄', '😍'];
+  function faceText(n){
+    var i = Math.min(5, Math.max(1, Math.round(n)));
+    return FB_FACES[i - 1];
   }
   var fbSig = null;
   function renderFeedback(people){
@@ -1130,18 +1130,18 @@
     box.innerHTML = '';
     var card = document.createElement('div'); card.className = 'fb-card';
     var h = document.createElement('h3');
-    h.textContent = '⭐ Customer feedback' + (all.length ? ' (' + all.length + ')' : '');
+    h.textContent = '💬 Customer feedback' + (all.length ? ' (' + all.length + ')' : '');
     card.appendChild(h);
     if(!all.length){
       var empty = document.createElement('div'); empty.className = 'chat-empty';
-      empty.textContent = 'No customer feedback yet. After a delivery, the customer can give stars on their link.';
+      empty.textContent = 'No customer feedback yet. After a delivery, the customer taps a face on their link.';
       card.appendChild(empty);
     }
     all.slice(0, 20).forEach(function(f){
       var row = document.createElement('div'); row.className = 'fb-row';
       var head = document.createElement('div');
-      var st = document.createElement('span'); st.className = 'fb-stars';
-      st.textContent = starsText(f.stars) + ' ';
+      var st = document.createElement('span'); st.className = 'fb-face';
+      st.textContent = faceText(f.stars) + ' ';
       var who = document.createElement('span'); who.className = 'fb-who';
       who.textContent = f.driverName;
       var when = document.createElement('span'); when.className = 'fb-when';
@@ -1236,7 +1236,7 @@
       meta.textContent = (p.role === 'salesman' ? 'Salesman' : 'Driver') +
         (p.phone ? ' · ' + p.phone : '') +
         (typeof p.battery === 'number' ? ' · 🔋 ' + p.battery + '%' : '') +
-        (fbAvg ? ' · ★ ' + fbAvg.avg.toFixed(1) + ' (' + fbAvg.count + ')' : '');
+        (fbAvg ? ' · ' + faceText(fbAvg.avg) + ' ' + fbAvg.avg.toFixed(1) + ' (' + fbAvg.count + ')' : '');
       mid.appendChild(nm); mid.appendChild(meta);
       var stBox = document.createElement('div'); stBox.className = 'st';
       stBox.textContent = st.text;
@@ -1288,7 +1288,7 @@
     markers: function(){ return markers; },
     headingOf: function(id){ return (personHeading[id] == null) ? null : personHeading[id]; },
     followingId: function(){ return followPaused ? null : followId; },
-    feedbackAvg: feedbackAvg, feedbackList: feedbackList
+    feedbackAvg: feedbackAvg, feedbackList: feedbackList, faceText: faceText
   };
   window.HKPanel = {
     signedIn: function(){ return signedIn; },
