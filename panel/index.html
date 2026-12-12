@@ -53,6 +53,12 @@
   #pwSaveBtn{padding:12px 26px;border:none;border-radius:10px;background:#0b5fa5;color:#fff;font-weight:800;font-size:1.02rem;cursor:pointer;}
   #pwCancelBtn{padding:12px 22px;border:1.5px solid #b9cfd6;border-radius:10px;background:#fff;color:#173a35;font-weight:800;font-size:1.02rem;cursor:pointer;}
   #pwMsg{display:none;font-weight:700;margin-top:13px;font-size:.97rem;}
+  .lang-bar{display:flex;gap:6px;flex-wrap:wrap;}
+  .lang-btn{padding:7px 14px;border:1.5px solid #b9cfd6;border-radius:999px;background:#fff;color:#173a35;font-weight:800;font-family:inherit;font-size:.92rem;cursor:pointer;}
+  .lang-btn.sel{border-color:#0b5fa5;background:#e3effa;color:#0b5fa5;}
+  header .lang-btn{background:transparent;border-color:rgba(255,255,255,.85);color:#fff;}
+  header .lang-btn.sel{background:#fff;color:#0b5fa5;}
+  #loginLangBar{justify-content:center;margin:0 0 6px;}
   #forgotBtn{display:block;width:100%;margin-top:14px;padding:6px;border:none;background:none;color:#0b5fa5;font-weight:800;font-size:.98rem;cursor:pointer;text-decoration:underline;}
   #loginOk{display:none;color:#1e6b34;background:#e8f3e2;border:1px solid #b7d9a8;border-radius:10px;padding:9px 11px;margin-top:14px;font-size:.95rem;font-weight:700;}
   #fleetMap{position:relative;height:52vh;min-height:320px;background:#dfeae8;overflow:hidden;}
@@ -119,13 +125,18 @@
   <form class="login-card" id="loginForm">
     <img src="logo.png" alt="HK Cosmetics" />
     <h2>Hong Kong Cosmetics Trading<br><span style="font-size:.8em;">Smart Delivery Services</span></h2>
-    <p class="sub">Fleet Panel — GM sign in</p>
-    <label for="loginEmail">Email</label>
+    <div class="lang-bar" id="loginLangBar">
+      <button type="button" class="lang-btn" data-plang="en">English</button>
+      <button type="button" class="lang-btn" data-plang="ar">العربية</button>
+      <button type="button" class="lang-btn" data-plang="zh">中文</button>
+    </div>
+    <p class="sub" data-i18n="loginSub">Fleet Panel — GM sign in</p>
+    <label for="loginEmail" data-i18n="email">Email</label>
     <input id="loginEmail" type="email" autocomplete="username" required />
-    <label for="loginPassword">Password</label>
+    <label for="loginPassword" data-i18n="password">Password</label>
     <input id="loginPassword" type="password" autocomplete="current-password" required />
-    <button type="submit" id="loginBtn">Sign in</button>
-    <button type="button" id="forgotBtn">Forgot password?</button>
+    <button type="submit" id="loginBtn" data-i18n="signIn">Sign in</button>
+    <button type="button" id="forgotBtn" data-i18n="forgot">Forgot password?</button>
     <div id="loginError"></div>
     <div id="loginOk"></div>
     <div id="loginNote"></div>
@@ -139,18 +150,23 @@
     <h1>🚚 Hong Kong Cosmetics Trading<br><span style="font-size:.78em;font-weight:700;">Smart Delivery Services</span></h1>
     <div id="connCount">Connected now: 0</div>
     <div id="fleetPins">Pins today: 0</div>
-    <div id="panelMsg">Loading…</div>
-    <div id="userBox"><span id="userEmail"></span><button type="button" id="changePwBtn">Change password</button><button type="button" id="signOutBtn">Sign out</button><span id="adminUid"></span></div>
+    <div id="panelMsg" data-i18n="loading">Loading…</div>
+    <div class="lang-bar" id="hdrLangBar">
+      <button type="button" class="lang-btn" data-plang="en">English</button>
+      <button type="button" class="lang-btn" data-plang="ar">العربية</button>
+      <button type="button" class="lang-btn" data-plang="zh">中文</button>
+    </div>
+    <div id="userBox"><span id="userEmail"></span><button type="button" id="changePwBtn" data-i18n="changePw">Change password</button><button type="button" id="signOutBtn" data-i18n="signOut">Sign out</button><span id="adminUid"></span></div>
   </header>
   <div id="pwCard"><div class="pw-inner">
-    <h3>Change password</h3>
-    <label for="pwCurrent">Current password</label>
+    <h3 data-i18n="changePw">Change password</h3>
+    <label for="pwCurrent" data-i18n="pwCurrent">Current password</label>
     <input id="pwCurrent" type="password" autocomplete="current-password" />
-    <label for="pwNew">New password (at least 6 characters)</label>
+    <label for="pwNew" data-i18n="pwNew">New password (at least 6 characters)</label>
     <input id="pwNew" type="password" autocomplete="new-password" />
-    <label for="pwConfirm">Type the new password again</label>
+    <label for="pwConfirm" data-i18n="pwConfirm">Type the new password again</label>
     <input id="pwConfirm" type="password" autocomplete="new-password" />
-    <div class="pw-btns"><button type="button" id="pwSaveBtn">Save new password</button><button type="button" id="pwCancelBtn">Cancel</button></div>
+    <div class="pw-btns"><button type="button" id="pwSaveBtn" data-i18n="pwSave">Save new password</button><button type="button" id="pwCancelBtn" data-i18n="cancel">Cancel</button></div>
     <div id="pwMsg"></div>
   </div></div>
   <div id="fleetMap"></div>
@@ -627,6 +643,155 @@
   /* A person counts as CONNECTED while their fleet node's timestamp
      is fresh — the phones re-write about every 12 s (60 s heartbeat
      when standing still), so 90 s of silence means gone. */
+
+  /* ================= v2.5 panel languages EN / AR / ZH =================
+     Brand name stays English in every language. Choice persists
+     in localStorage hk_panel_lang_v1; Arabic flips dir=rtl (map
+     controls use inset-inline-end, so they mirror safely). */
+  var PSTR = {
+    en: {
+      loginSub: 'Fleet Panel — GM sign in', email: 'Email', password: 'Password',
+      signIn: 'Sign in', forgot: 'Forgot password?', changePw: 'Change password',
+      signOut: 'Sign out', loading: 'Loading…', cancel: 'Cancel',
+      pwCurrent: 'Current password', pwNew: 'New password (at least 6 characters)',
+      pwConfirm: 'Type the new password again', pwSave: 'Save new password',
+      connectedNow: 'Connected now: {n}', pinsToday: 'Pins today: {n}',
+      adminUid: 'Admin UID: {uid}',
+      sessionExpired: 'Your session has expired — please sign in again.',
+      libFail: 'The sign-in library could not be loaded — check the connection and reload this page.',
+      notConfigured: 'Sign-in is not configured yet (missing web config).',
+      signInFail: 'Sign-in failed — please try again.',
+      forgotTypeEmail: 'Type your email first, then tap "Forgot password?" again.',
+      resetUnavailable: 'Password reset is not available right now — check the connection and reload this page.',
+      resetSent: 'If this email has a panel account, a reset link has been sent to it. Open the email and follow the link to set a new password.',
+      resetFail: 'Could not send the reset email — please try again.',
+      pwSignInFirst: 'Please sign in again first.',
+      pwTypeCurrent: 'Type your current password.',
+      pwTooShort: 'The new password must be at least 6 characters.',
+      pwMismatch: 'The new password and the repeated password do not match.',
+      pwChanged: 'Password changed ✓ Use the new password next time you sign in.',
+      pwChangeFail: 'Could not change the password — please try again.',
+      unknown: 'unknown', agoS: '{n}s ago', agoM: '{n}m ago', agoH: '{n}h ago',
+      lastSeen: 'Last seen {t}', deliveringTo: 'Delivering → {name}', nextStop: 'next stop',
+      freeMoving: 'Free — moving', stopped: 'Stopped',
+      pinsLine: 'Pins today: {a} · Delivered today: {b} · Left: {c}',
+      fitEveryone: 'Fit everyone on the map',
+      removeConfirm: 'Remove {name} from the panel? This deletes the saved record (e.g. a test phone or an uninstalled app).',
+      removeFail: 'Could not remove {name} — please try again.',
+      noChats: 'No customer messages yet', customer: 'Customer', youOffice: 'You (Office)',
+      driver: 'Driver', salesman: 'Salesman', chatsToggle: '💬 Customer chats',
+      liveLink: 'Live link', delivery: 'Delivery', replyPh: 'Reply as the office…', send: 'Send',
+      feedbackTitle: '💬 Customer feedback',
+      feedbackEmpty: 'No customer feedback yet. After a delivery, the customer taps a face on their link.',
+      updated: 'Updated {t}', nobodyYet: 'Nobody has logged in yet.',
+      noPhones: 'No phones yet. When a driver or salesman logs in on the app, he appears here at once.',
+      remove: 'Remove', serverRetry: 'Could not reach the server — retrying…'
+    },
+    ar: {
+      loginSub: 'لوحة الأسطول — تسجيل دخول المدير', email: 'البريد الإلكتروني', password: 'كلمة المرور',
+      signIn: 'تسجيل الدخول', forgot: 'نسيت كلمة المرور؟', changePw: 'تغيير كلمة المرور',
+      signOut: 'تسجيل الخروج', loading: 'جارٍ التحميل…', cancel: 'إلغاء',
+      pwCurrent: 'كلمة المرور الحالية', pwNew: 'كلمة المرور الجديدة (6 أحرف على الأقل)',
+      pwConfirm: 'اكتب كلمة المرور الجديدة مرة أخرى', pwSave: 'حفظ كلمة المرور الجديدة',
+      connectedNow: 'المتصلون الآن: {n}', pinsToday: 'دبابيس اليوم: {n}',
+      adminUid: 'معرّف المسؤول: {uid}',
+      sessionExpired: 'انتهت جلستك — يرجى تسجيل الدخول مرة أخرى.',
+      libFail: 'تعذّر تحميل مكتبة تسجيل الدخول — تحقّق من الاتصال وأعد تحميل الصفحة.',
+      notConfigured: 'تسجيل الدخول غير مُعدّ بعد (إعدادات الويب مفقودة).',
+      signInFail: 'فشل تسجيل الدخول — حاول مرة أخرى.',
+      forgotTypeEmail: 'اكتب بريدك الإلكتروني أولاً، ثم اضغط "نسيت كلمة المرور؟" مرة أخرى.',
+      resetUnavailable: 'إعادة تعيين كلمة المرور غير متاحة الآن — تحقّق من الاتصال وأعد تحميل الصفحة.',
+      resetSent: 'إذا كان لهذا البريد حساب في اللوحة، فقد أُرسل إليه رابط إعادة التعيين. افتح البريد واتبع الرابط لتعيين كلمة مرور جديدة.',
+      resetFail: 'تعذّر إرسال بريد إعادة التعيين — حاول مرة أخرى.',
+      pwSignInFirst: 'يرجى تسجيل الدخول مرة أخرى أولاً.',
+      pwTypeCurrent: 'اكتب كلمة المرور الحالية.',
+      pwTooShort: 'يجب أن تكون كلمة المرور الجديدة 6 أحرف على الأقل.',
+      pwMismatch: 'كلمة المرور الجديدة والمكرّرة غير متطابقتين.',
+      pwChanged: 'تم تغيير كلمة المرور ✓ استخدم الجديدة في تسجيل الدخول القادم.',
+      pwChangeFail: 'تعذّر تغيير كلمة المرور — حاول مرة أخرى.',
+      unknown: 'غير معروف', agoS: 'قبل {n} ثانية', agoM: 'قبل {n} دقيقة', agoH: 'قبل {n} ساعة',
+      lastSeen: 'آخر ظهور {t}', deliveringTo: 'يوصّل ← {name}', nextStop: 'المحطة التالية',
+      freeMoving: 'حر — يتحرك', stopped: 'متوقف',
+      pinsLine: 'دبابيس اليوم: {a} · تم توصيله اليوم: {b} · المتبقي: {c}',
+      fitEveryone: 'إظهار الجميع على الخريطة',
+      removeConfirm: 'إزالة {name} من اللوحة؟ سيحذف هذا السجل المحفوظ (مثل هاتف اختبار أو تطبيق محذوف).',
+      removeFail: 'تعذّرت إزالة {name} — حاول مرة أخرى.',
+      noChats: 'لا رسائل من العملاء بعد', customer: 'العميل', youOffice: 'أنت (المكتب)',
+      driver: 'سائق', salesman: 'مندوب مبيعات', chatsToggle: '💬 محادثات العملاء',
+      liveLink: 'رابط مباشر', delivery: 'توصيل', replyPh: 'ردّ بصفتك المكتب…', send: 'إرسال',
+      feedbackTitle: '💬 تقييم العملاء',
+      feedbackEmpty: 'لا تقييم من العملاء بعد. بعد التوصيل، يضغط العميل على وجه في رابطه.',
+      updated: 'تم التحديث {t}', nobodyYet: 'لم يسجّل أحد الدخول بعد.',
+      noPhones: 'لا هواتف بعد. عندما يسجّل سائق أو مندوب الدخول في التطبيق، يظهر هنا فورًا.',
+      remove: 'إزالة', serverRetry: 'تعذّر الوصول إلى الخادم — إعادة المحاولة…'
+    },
+    zh: {
+      loginSub: '车队面板 — 总经理登录', email: '邮箱', password: '密码',
+      signIn: '登录', forgot: '忘记密码？', changePw: '修改密码',
+      signOut: '退出登录', loading: '加载中…', cancel: '取消',
+      pwCurrent: '当前密码', pwNew: '新密码（至少 6 个字符）',
+      pwConfirm: '再次输入新密码', pwSave: '保存新密码',
+      connectedNow: '当前在线：{n}', pinsToday: '今日图钉：{n}',
+      adminUid: '管理员 UID：{uid}',
+      sessionExpired: '您的会话已过期 — 请重新登录。',
+      libFail: '登录组件无法加载 — 请检查网络并刷新页面。',
+      notConfigured: '登录尚未配置（缺少网页配置）。',
+      signInFail: '登录失败 — 请重试。',
+      forgotTypeEmail: '请先输入邮箱，再点击“忘记密码？”。',
+      resetUnavailable: '目前无法重置密码 — 请检查网络并刷新页面。',
+      resetSent: '如果该邮箱有面板账户，重置链接已发送到该邮箱。打开邮件并按链接设置新密码。',
+      resetFail: '无法发送重置邮件 — 请重试。',
+      pwSignInFirst: '请先重新登录。',
+      pwTypeCurrent: '请输入当前密码。',
+      pwTooShort: '新密码至少需要 6 个字符。',
+      pwMismatch: '两次输入的新密码不一致。',
+      pwChanged: '密码已修改 ✓ 下次登录请使用新密码。',
+      pwChangeFail: '无法修改密码 — 请重试。',
+      unknown: '未知', agoS: '{n} 秒前', agoM: '{n} 分钟前', agoH: '{n} 小时前',
+      lastSeen: '最后在线 {t}', deliveringTo: '正在配送 → {name}', nextStop: '下一站',
+      freeMoving: '空闲 — 移动中', stopped: '已停下',
+      pinsLine: '今日图钉：{a} · 今日已送达：{b} · 剩余：{c}',
+      fitEveryone: '在地图上显示所有人',
+      removeConfirm: '将 {name} 从面板移除？这会删除保存的记录（例如测试手机或已卸载的应用）。',
+      removeFail: '无法移除 {name} — 请重试。',
+      noChats: '暂无客户消息', customer: '客户', youOffice: '您（办公室）',
+      driver: '司机', salesman: '销售员', chatsToggle: '💬 客户聊天',
+      liveLink: '实时链接', delivery: '配送', replyPh: '以办公室名义回复…', send: '发送',
+      feedbackTitle: '💬 客户反馈',
+      feedbackEmpty: '暂无客户反馈。配送后，客户会在链接上点击表情。',
+      updated: '已更新 {t}', nobodyYet: '还没有人登录。',
+      noPhones: '暂无手机。司机或销售员在应用登录后，会立即出现在这里。',
+      remove: '移除', serverRetry: '无法连接服务器 — 正在重试…'
+    }
+  };
+  var panelLang = 'en';
+  try{ panelLang = localStorage.getItem('hk_panel_lang_v1') || 'en'; }catch(e){}
+  if(!PSTR[panelLang]) panelLang = 'en';
+  function PT(key, vals){
+    var s = (PSTR[panelLang] && PSTR[panelLang][key]) || PSTR.en[key] || key;
+    if(vals) for(var k in vals) s = s.split('{' + k + '}').join(vals[k]);
+    return s;
+  }
+  function applyPanelLang(){
+    document.documentElement.lang = panelLang;
+    document.documentElement.dir = (panelLang === 'ar') ? 'rtl' : 'ltr';
+    document.querySelectorAll('[data-i18n]').forEach(function(el){
+      el.textContent = PT(el.getAttribute('data-i18n'));
+    });
+    document.querySelectorAll('.lang-btn').forEach(function(b){
+      b.classList.toggle('sel', b.getAttribute('data-plang') === panelLang);
+    });
+  }
+  function setPanelLang(lang){
+    if(!PSTR[lang]) return;
+    panelLang = lang;
+    try{ localStorage.setItem('hk_panel_lang_v1', lang); }catch(e){}
+    applyPanelLang();
+    /* dynamic lists carry the language — rebuild them now */
+    fbSig = null; chatSigs = {};
+    if(signedIn) render(lastPeople, Date.now());
+  }
+
   var CONNECTED_MS = 90000;
 
   var map = null, markers = {}, lastPeople = [];
@@ -679,6 +844,10 @@
   var elUid = document.getElementById('adminUid');
   var elLoginError = document.getElementById('loginError');
   var elLoginNote = document.getElementById('loginNote');
+  document.querySelectorAll('.lang-btn').forEach(function(b){
+    b.addEventListener('click', function(){ setPanelLang(b.getAttribute('data-plang')); });
+  });
+  applyPanelLang();
 
   /* ================= auth state =================
      The panel is LOCKED until the GM signs in with the company
@@ -708,7 +877,7 @@
     elEmail.textContent = email || '';
     /* Small muted line so the admin UID can be read/copied from the
        panel itself — the database rules are bound to this account. */
-    elUid.textContent = uid ? ('Admin UID: ' + uid) : '';
+    elUid.textContent = uid ? PT('adminUid', { uid: uid }) : '';
     elLoginError.style.display = 'none';
     elLoginNote.style.display = 'none';
   }
@@ -733,7 +902,7 @@
     }
   }
   function expireSession(){
-    pendingLoginNote = 'Your session has expired — please sign in again.';
+    pendingLoginNote = PT('sessionExpired');
     if(auth){ auth.signOut().catch(function(){}); }
     showLogin(pendingLoginNote);
     pendingLoginNote = '';
@@ -749,7 +918,7 @@
   function initAuth(){
     if(typeof firebase === 'undefined' || !firebase || typeof firebase.auth !== 'function'){
       showLogin('');
-      elLoginNote.textContent = 'The sign-in library could not be loaded — check the connection and reload this page.';
+      elLoginNote.textContent = PT('libFail');
       elLoginNote.style.display = 'block';
       return;
     }
@@ -758,7 +927,7 @@
       auth = firebase.auth();
     }catch(e){
       showLogin('');
-      elLoginNote.textContent = 'Sign-in is not configured yet (missing web config).';
+      elLoginNote.textContent = PT('notConfigured');
       elLoginNote.style.display = 'block';
       return;
     }
@@ -778,7 +947,7 @@
     var email = document.getElementById('loginEmail').value.trim();
     var pw = document.getElementById('loginPassword').value;
     auth.signInWithEmailAndPassword(email, pw).catch(function(err){
-      elLoginError.textContent = (err && err.message) ? err.message : 'Sign-in failed — please try again.';
+      elLoginError.textContent = (err && err.message) ? err.message : PT('signInFail');
       elLoginError.style.display = 'block';
     });
   });
@@ -799,20 +968,20 @@
     elLoginOk.style.display = 'none';
     var email = document.getElementById('loginEmail').value.trim();
     if(!email){
-      elLoginError.textContent = 'Type your email first, then tap "Forgot password?" again.';
+      elLoginError.textContent = PT('forgotTypeEmail');
       elLoginError.style.display = 'block';
       return;
     }
     if(!auth || typeof auth.sendPasswordResetEmail !== 'function'){
-      elLoginError.textContent = 'Password reset is not available right now — check the connection and reload this page.';
+      elLoginError.textContent = PT('resetUnavailable');
       elLoginError.style.display = 'block';
       return;
     }
     auth.sendPasswordResetEmail(email).then(function(){
-      elLoginOk.textContent = 'If this email has a panel account, a reset link has been sent to it. Open the email and follow the link to set a new password.';
+      elLoginOk.textContent = PT('resetSent');
       elLoginOk.style.display = 'block';
     }).catch(function(err){
-      elLoginError.textContent = (err && err.message) ? err.message : 'Could not send the reset email — please try again.';
+      elLoginError.textContent = (err && err.message) ? err.message : PT('resetFail');
       elLoginError.style.display = 'block';
     });
   });
@@ -842,10 +1011,10 @@
     var cur = document.getElementById('pwCurrent').value;
     var nw = document.getElementById('pwNew').value;
     var cf = document.getElementById('pwConfirm').value;
-    if(!auth || !auth.currentUser){ pwShowMsg('Please sign in again first.', false); return; }
-    if(!cur){ pwShowMsg('Type your current password.', false); return; }
-    if(nw.length < 6){ pwShowMsg('The new password must be at least 6 characters.', false); return; }
-    if(nw !== cf){ pwShowMsg('The new password and the repeated password do not match.', false); return; }
+    if(!auth || !auth.currentUser){ pwShowMsg(PT('pwSignInFirst'), false); return; }
+    if(!cur){ pwShowMsg(PT('pwTypeCurrent'), false); return; }
+    if(nw.length < 6){ pwShowMsg(PT('pwTooShort'), false); return; }
+    if(nw !== cf){ pwShowMsg(PT('pwMismatch'), false); return; }
     var user = auth.currentUser;
     var cred = firebase.auth.EmailAuthProvider.credential(user.email, cur);
     user.reauthenticateWithCredential(cred).then(function(){
@@ -854,9 +1023,9 @@
       document.getElementById('pwCurrent').value = '';
       document.getElementById('pwNew').value = '';
       document.getElementById('pwConfirm').value = '';
-      pwShowMsg('Password changed ✓ Use the new password next time you sign in.', true);
+      pwShowMsg(PT('pwChanged'), true);
     }).catch(function(err){
-      pwShowMsg((err && err.message) ? err.message : 'Could not change the password — please try again.', false);
+      pwShowMsg((err && err.message) ? err.message : PT('pwChangeFail'), false);
     });
   });
 
@@ -865,23 +1034,24 @@
     return !!(p && typeof p.ts === 'number' && (now - p.ts) <= CONNECTED_MS && (now - p.ts) >= -30000);
   }
   function agoText(ts, now){
-    if(typeof ts !== 'number') return 'unknown';
+    if(typeof ts !== 'number') return PT('unknown');
     var s = Math.max(0, Math.round((now - ts) / 1000));
-    if(s < 60) return s + 's ago';
+    if(s < 60) return PT('agoS', { n: s });
     var m = Math.round(s / 60);
-    if(m < 60) return m + 'm ago';
-    return Math.round(m / 60) + 'h ago';
+    if(m < 60) return PT('agoM', { n: m });
+    return PT('agoH', { n: Math.round(m / 60) });
   }
   function statusOf(p, now){
-    if(!isConnected(p, now)) return { key: 'offline', text: 'Last seen ' + agoText(p && p.ts, now) };
-    if(p.delivering) return { key: 'delivering', text: 'Delivering → ' + (p.nextName || 'next stop') };
-    if(p.moving) return { key: 'free', text: 'Free — moving' };
-    return { key: 'stopped', text: 'Stopped' };
+    if(!isConnected(p, now)) return { key: 'offline', text: PT('lastSeen', { t: agoText(p && p.ts, now) }) };
+    if(p.delivering) return { key: 'delivering', text: PT('deliveringTo', { name: p.nextName || PT('nextStop') }) };
+    if(p.moving) return { key: 'free', text: PT('freeMoving') };
+    return { key: 'stopped', text: PT('stopped') };
   }
   function pinsLine(p){
-    return 'Pins today: ' + (typeof p.pinnedToday === 'number' ? p.pinnedToday : 0) +
-      ' · Delivered today: ' + (typeof p.deliveredToday === 'number' ? p.deliveredToday : 0) +
-      ' · Left: ' + (typeof p.remaining === 'number' ? p.remaining : 0);
+    return PT('pinsLine', {
+      a: (typeof p.pinnedToday === 'number' ? p.pinnedToday : 0),
+      b: (typeof p.deliveredToday === 'number' ? p.deliveredToday : 0),
+      c: (typeof p.remaining === 'number' ? p.remaining : 0) });
   }
   function iconFor(p, connected){
     /* v2.0: delivering drivers are the same top-down truck badge
@@ -905,7 +1075,7 @@
     }).addTo(map);
     if(window.HKMapUI){
       mapCtls = HKMapUI.addControls(map, document.getElementById('fleetMap'), {
-        liveTitle: 'Fit everyone on the map',
+        liveTitle: PT('fitEveryone'),
         onLive: function(){
           followId = null; followPaused = false;
           if(mapCtls) mapCtls.setLiveOn(true);
@@ -934,7 +1104,7 @@
   function removePerson(p){
     if(!signedIn || !idToken) return;
     var label = p.name || p.id;
-    if(!window.confirm('Remove ' + label + ' from the panel? This deletes the saved record (e.g. a test phone or an uninstalled app).')) return;
+    if(!window.confirm(PT('removeConfirm', { name: label }))) return;
     fetch(HK_FIREBASE_BASE + '/fleet/' + encodeURIComponent(p.id) + '.json?auth=' + encodeURIComponent(idToken), { method: 'DELETE' })
       .then(function(r){
         if(r.status === 401){ expireSession(); return; }
@@ -943,7 +1113,7 @@
         if(mk && map){ try{ map.removeLayer(mk); }catch(e){} delete markers[p.id]; }
         render(lastPeople.filter(function(x){ return x.id !== p.id; }), Date.now());
       })
-      .catch(function(){ elMsg.textContent = 'Could not remove ' + label + ' — please try again.'; });
+      .catch(function(){ elMsg.textContent = PT('removeFail', { name: label }); });
   }
 
   /* ================= v1.2: customer chats =================
@@ -975,7 +1145,7 @@
     if(!msgs.length){
       var em = document.createElement('div');
       em.className = 'chat-empty';
-      em.textContent = 'No customer messages yet';
+      em.textContent = PT('noChats');
       box.appendChild(em);
       return;
     }
@@ -984,7 +1154,7 @@
       b.className = 'chat-msg ' + (m.from === 'customer' ? 'cm-cust' : (m.from === 'gm' ? 'cm-gm' : 'cm-drv'));
       var who = document.createElement('span');
       who.className = 'cm-who';
-      who.textContent = m.from === 'customer' ? 'Customer' : (m.from === 'gm' ? 'You (Office)' : (driverName || 'Driver'));
+      who.textContent = m.from === 'customer' ? PT('customer') : (m.from === 'gm' ? PT('youOffice') : (driverName || PT('driver')));
       var tx = document.createElement('span');
       tx.textContent = m.text;
       b.appendChild(who); b.appendChild(tx);
@@ -1006,7 +1176,7 @@
     wrap.addEventListener('click', function(ev){ ev.stopPropagation(); });
     var toggle = document.createElement('button');
     toggle.type = 'button'; toggle.className = 'chats-toggle';
-    toggle.textContent = '💬 Customer chats';
+    toggle.textContent = PT('chatsToggle');
     var body = document.createElement('div');
     body.className = 'chats-body';
     body.style.display = chatCollapsed[p.id] ? 'none' : '';
@@ -1021,7 +1191,7 @@
       th.className = 'chat-thread';
       var head = document.createElement('div');
       head.className = 'chat-thread-head';
-      head.textContent = (l.kind === 'me' ? '📍 ' : '📦 ') + (l.label || (l.kind === 'me' ? 'Live link' : 'Delivery'));
+      head.textContent = (l.kind === 'me' ? '📍 ' : '📦 ') + (l.label || (l.kind === 'me' ? PT('liveLink') : PT('delivery')));
       var msgs = document.createElement('div');
       msgs.className = 'chat-msgs';
       msgs.setAttribute('data-chat-msgs', l.token);
@@ -1031,13 +1201,13 @@
       var inp = document.createElement('input');
       inp.type = 'text'; inp.className = 'chat-input';
       inp.maxLength = 500;
-      inp.placeholder = 'Reply as the office…';
+      inp.placeholder = PT('replyPh');
       inp.setAttribute('data-chat-input', l.token);
       if(chatDrafts[l.token]) inp.value = chatDrafts[l.token];
       inp.addEventListener('input', function(){ chatDrafts[l.token] = inp.value; });
       var btn = document.createElement('button');
       btn.type = 'button'; btn.className = 'chat-sendbtn';
-      btn.textContent = 'Send';
+      btn.textContent = PT('send');
       btn.setAttribute('data-chat-send', l.token);
       (function(token, input){
         btn.addEventListener('click', function(){ gmSend(token, input); });
@@ -1130,11 +1300,11 @@
     box.innerHTML = '';
     var card = document.createElement('div'); card.className = 'fb-card';
     var h = document.createElement('h3');
-    h.textContent = '💬 Customer feedback' + (all.length ? ' (' + all.length + ')' : '');
+    h.textContent = PT('feedbackTitle') + (all.length ? ' (' + all.length + ')' : '');
     card.appendChild(h);
     if(!all.length){
       var empty = document.createElement('div'); empty.className = 'chat-empty';
-      empty.textContent = 'No customer feedback yet. After a delivery, the customer taps a face on their link.';
+      empty.textContent = PT('feedbackEmpty');
       card.appendChild(empty);
     }
     all.slice(0, 20).forEach(function(f){
@@ -1203,14 +1373,14 @@
       if(fp && typeof fp.lat === 'number' && typeof fp.lng === 'number')
         map.hkEaseCamera({ lat: fp.lat, lng: fp.lng, duration: 900 });
     }
-    elCount.textContent = 'Connected now: ' + connected;
-    elPins.textContent = 'Pins today: ' + pinsTotal;
-    elMsg.textContent = lastPeople.length ? ('Updated ' + new Date(now).toLocaleTimeString()) : 'Nobody has logged in yet.';
+    elCount.textContent = PT('connectedNow', { n: connected });
+    elPins.textContent = PT('pinsToday', { n: pinsTotal });
+    elMsg.textContent = lastPeople.length ? PT('updated', { t: new Date(now).toLocaleTimeString() }) : PT('nobodyYet');
     elList.innerHTML = '';
     if(!lastPeople.length){
       var empty = document.createElement('div');
       empty.className = 'empty-note';
-      empty.textContent = 'No phones yet. When a driver or salesman logs in on the app, he appears here at once.';
+      empty.textContent = PT('noPhones');
       elList.appendChild(empty);
       renderFeedback(lastPeople);
       return;
@@ -1233,7 +1403,7 @@
       var nm = document.createElement('div'); nm.className = 'nm'; nm.textContent = p.name || p.id;
       var meta = document.createElement('div'); meta.className = 'meta';
       var fbAvg = feedbackAvg(p);
-      meta.textContent = (p.role === 'salesman' ? 'Salesman' : 'Driver') +
+      meta.textContent = (p.role === 'salesman' ? PT('salesman') : PT('driver')) +
         (p.phone ? ' · ' + p.phone : '') +
         (typeof p.battery === 'number' ? ' · 🔋 ' + p.battery + '%' : '') +
         (fbAvg ? ' · ' + faceText(fbAvg.avg) + ' ' + fbAvg.avg.toFixed(1) + ' (' + fbAvg.count + ')' : '');
@@ -1244,7 +1414,7 @@
       sub.textContent = pinsLine(p);
       stBox.appendChild(sub);
       var rm = document.createElement('button');
-      rm.type = 'button'; rm.className = 'rm-btn'; rm.textContent = 'Remove';
+      rm.type = 'button'; rm.className = 'rm-btn'; rm.textContent = PT('remove');
       rm.setAttribute('data-remove-id', p.id);
       rm.addEventListener('click', function(ev){ ev.stopPropagation(); removePerson(p); });
       row.appendChild(ic); row.appendChild(mid); row.appendChild(stBox); row.appendChild(rm);
@@ -1277,7 +1447,7 @@
         }
         render(arr, Date.now());
       })
-      .catch(function(){ if(signedIn) elMsg.textContent = 'Could not reach the server — retrying…'; });
+      .catch(function(){ if(signedIn) elMsg.textContent = PT('serverRetry'); });
   }
 
   window.HKFleet = {
@@ -1291,6 +1461,7 @@
     feedbackAvg: feedbackAvg, feedbackList: feedbackList, faceText: faceText
   };
   window.HKPanel = {
+    setLang: setPanelLang, lang: function(){ return panelLang; }, strings: PSTR,
     signedIn: function(){ return signedIn; },
     email: function(){ return elEmail.textContent; },
     signOut: function(){ if(auth) return auth.signOut(); return Promise.resolve(); },
