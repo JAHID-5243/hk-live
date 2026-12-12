@@ -59,6 +59,7 @@
   .chat-msg{max-width:82%;padding:8px 11px;border-radius:14px;font-size:.98rem;line-height:1.4;overflow-wrap:anywhere;}
   .chat-msg .cm-who{display:block;font-size:.76rem;font-weight:700;opacity:.75;margin-bottom:2px;}
   .chat-msg .cm-time{display:block;font-size:.72rem;opacity:.6;margin-top:3px;}
+  .chat-msg .cm-orig{display:block;font-size:.82em;opacity:.72;margin-top:3px;}
   .cm-cust{align-self:flex-end;background:#0b5fa5;color:#fff;border-end-end-radius:4px;}
   .cm-drv{align-self:flex-start;background:#eef3f1;border:1px solid #d5e2de;border-start-start-radius:4px;}
   .cm-gm{align-self:flex-start;background:#e8f3e2;border:1px solid #b7d9a8;border-start-start-radius:4px;}
@@ -1026,6 +1027,96 @@
      sit left in their own colour under the company name. All text
      renders through textContent — never innerHTML. Rebuilt only
      when the thread actually changed, so polling never flickers. */
+  /* v2.6: chat auto-translate (MyMemory free API, no key, CORS ok).
+     Every sent message carries the sender's UI lang; old messages
+     without lang are detected by script. On display, a message in
+     another language is translated into MY UI language: translated
+     text big, original smaller below with a 🌐 marker. Same lang,
+     very short / emoji / number-only, or any API failure/limit ->
+     original only; translation can never break the chat. Results
+     cached in localStorage (hash+src+tgt) so repeats cost nothing. */
+  var hkTrMem = {}, hkTrPending = {};
+  function hkTrDetect(text){
+    var s = String(text || '');
+    if(/[一-鿿㐀-䶿]/.test(s)) return 'zh';
+    if(/[؀-ۿݐ-ݿ]/.test(s)) return 'ar';
+    if(/[ঀ-৿]/.test(s)) return 'bn';
+    if(/[ऀ-ॿ]/.test(s)) return 'hi';
+    if(/[ഀ-ൿ]/.test(s)) return 'ml';
+    return 'en';
+  }
+  function hkTrMsgLang(m){
+    var l = (m && typeof m.lang === 'string') ? m.lang.toLowerCase().slice(0, 2) : '';
+    return /^[a-z]{2}$/.test(l) ? l : hkTrDetect(m && m.text);
+  }
+  function hkTrSkip(text){
+    var s = String(text || '').trim();
+    if(s.length < 3) return true;
+    return !/[A-Za-zÀ-ɏ؀-ۿऀ-ॿঀ-৿ഀ-ൿ㐀-鿿]/.test(s);
+  }
+  function hkTrHash(s){
+    var h1 = 5381, h2 = 52711, i, c;
+    for(i = 0; i < s.length; i++){ c = s.charCodeAt(i); h1 = ((h1 * 33) ^ c) >>> 0; h2 = ((h2 * 31) + c) >>> 0; }
+    return h1.toString(36) + '.' + h2.toString(36) + '.' + s.length;
+  }
+  function hkTrCacheGet(key){
+    if(Object.prototype.hasOwnProperty.call(hkTrMem, key)) return hkTrMem[key];
+    try{
+      var all = JSON.parse(localStorage.getItem('hk_tr_cache_v1') || '{}');
+      if(all && typeof all[key] === 'string'){ hkTrMem[key] = all[key]; return all[key]; }
+    }catch(e){}
+    return null;
+  }
+  function hkTrCacheSet(key, val){
+    hkTrMem[key] = val;
+    try{
+      var all = JSON.parse(localStorage.getItem('hk_tr_cache_v1') || '{}');
+      if(!all || typeof all !== 'object') all = {};
+      if(Object.keys(all).length > 200) all = {};
+      all[key] = val;
+      localStorage.setItem('hk_tr_cache_v1', JSON.stringify(all));
+    }catch(e){}
+  }
+  function hkTrCode(l){ return l === 'zh' ? 'zh-CN' : l; }
+  function hkTrTranslate(text, src, tgt){
+    var key = hkTrHash(text) + '|' + src + '|' + tgt;
+    var hit = hkTrCacheGet(key);
+    if(hit) return Promise.resolve(hit);
+    if(hkTrPending[key]) return hkTrPending[key];
+    if(typeof fetch !== 'function') return Promise.resolve(null);
+    var p = fetch('https://api.mymemory.translated.net/get?q=' +
+        encodeURIComponent(String(text).slice(0, 500)) +
+        '&langpair=' + encodeURIComponent(hkTrCode(src) + '|' + hkTrCode(tgt)))
+      .then(function(r){ return r.json(); })
+      .then(function(d){
+        var tr = (d && d.responseData && typeof d.responseData.translatedText === 'string')
+          ? d.responseData.translatedText.trim() : '';
+        var st = d ? String(d.responseStatus) : '';
+        if(!tr || (st && st !== '200') ||
+           /MYMEMORY WARNING|QUERY LENGTH LIMIT|INVALID (SOURCE|TARGET|EMAIL)|NO QUERY SPECIFIED/i.test(tr))
+          return null;
+        if(tr === String(text).trim()) return null;
+        hkTrCacheSet(key, tr);
+        return tr;
+      })
+      .catch(function(){ return null; })
+      .then(function(v){ delete hkTrPending[key]; return v; });
+    hkTrPending[key] = p;
+    return p;
+  }
+  function hkTrApply(txEl, origEl, m, myLang){
+    try{
+      var src = hkTrMsgLang(m);
+      if(!myLang || src === myLang || hkTrSkip(m.text)) return;
+      hkTrTranslate(m.text, src, myLang).then(function(tr){
+        if(!tr) return;
+        txEl.textContent = tr;
+        origEl.textContent = '🌐 ' + m.text;
+        origEl.style.display = 'block';
+      });
+    }catch(e){}
+  }
+
   var chatSig = null;
   function renderChat(node, S, lang){
     var chatObj = (node && node.chat && typeof node.chat === 'object') ? node.chat : null;
@@ -1035,7 +1126,7 @@
         .filter(function(m){ return m && typeof m === 'object' && typeof m.text === 'string'; })
         .sort(function(a, b){ return (a.ts || 0) - (b.ts || 0); });
     }
-    var sig = (lang || '') + '|' + msgs.map(function(m){ return m.from + ':' + m.ts + ':' + m.text; }).join('|');
+    var sig = (lang || '') + '|' + msgs.map(function(m){ return m.from + ':' + m.ts + ':' + (m.lang || '') + ':' + m.text; }).join('|');
     if(sig === chatSig) return;
     chatSig = sig;
     el.chatList.innerHTML = '';
@@ -1047,7 +1138,10 @@
       who.textContent = m.from === 'customer' ? S.chatYou : (m.from === 'gm' ? S.chatOffice : S.chatDriver);
       var tx = document.createElement('span');
       tx.textContent = m.text;
-      b.appendChild(who); b.appendChild(tx);
+      var orig = document.createElement('span');
+      orig.className = 'cm-orig'; orig.style.display = 'none';
+      b.appendChild(who); b.appendChild(tx); b.appendChild(orig);
+      hkTrApply(tx, orig, m, lang);
       if(typeof m.ts === 'number' && m.ts > 0){
         var tm = document.createElement('span');
         tm.className = 'cm-time';
@@ -1605,7 +1699,7 @@
     el.chatInput.value = '';
     return fetch(FB_BASE + '/live/' + encodeURIComponent(id) + '/chat.json', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from: 'customer', text: text, ts: Date.now() })
+      body: JSON.stringify({ from: 'customer', text: text, ts: Date.now(), lang: pickLang(lastNode) })
     }).then(function(){ return poll(); }).catch(function(){ /* the next poll resyncs */ });
   }
   el.chatSend.addEventListener('click', sendChat);
@@ -1624,7 +1718,7 @@
 
   window.HKViewer = { classify: classify, moveState: moveState, nodeAgeMs: nodeAgeMs, staleMs: STALE_MS, strings: STR, render: render, pollNow: poll, fmtT: fmtT, pickLang: pickLang, distM: distM, fmtDist: fmtDist, liveEtaMins: liveEtaMins, deliveredAtLine: deliveredAtLine, waNumber: waNumber, sendChat: sendChat, submitFeedback: submitFeedback,
     feedbackState: function(){ return { stars: fbStars, driverId: fbDriverId, submitted: fbSubmitted }; }, hasRoute: function(){ return !!routeLine; }, driverCar: function(){ return !!driverMkCar; },
-    setLang: setViewerLang, lang: function(){ return lastLang; }, pollMs: POLL_MS, glideMs: GLIDE_MS,
+    setLang: setViewerLang, lang: function(){ return lastLang; }, trDetect: hkTrDetect, trMsgLang: hkTrMsgLang, pollMs: POLL_MS, glideMs: GLIDE_MS,
     heading: function(){ return truckHeading; },
     following: function(){ return followTruck; },
     truckRotation: function(){ return driverMk ? driverMk.rotation : null; },
