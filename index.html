@@ -64,17 +64,21 @@
   .cm-gm{align-self:flex-start;background:#e8f3e2;border:1px solid #b7d9a8;border-start-start-radius:4px;}
   .chat-sendrow{display:flex;gap:8px;margin-top:10px;}
   #vChatInput{flex:1;box-sizing:border-box;padding:12px;border:1.5px solid #b9cfd6;border-radius:10px;font-size:1rem;font-family:inherit;}
-  /* v2.3: customer star feedback after delivery */
-  #vFeedback{margin-top:16px;background:#fff;border:1px solid #cfe3de;border-radius:14px;padding:16px;text-align:center;}
-  #vFbTitle{font-size:1.25rem;margin:0 0 8px;}
-  #vFbStars{display:flex;justify-content:center;gap:6px;margin:8px 0;}
-  .fb-star{font-size:44px;line-height:1;background:none;border:none;cursor:pointer;padding:6px 4px;color:#cfd8d3;font-family:inherit;}
-  .fb-star.on{color:#f5a623;}
-  #vFbComment{width:100%;box-sizing:border-box;padding:12px;border:1.5px solid #b9cfd6;border-radius:10px;font-size:1rem;font-family:inherit;min-height:64px;resize:vertical;}
-  #vFbSubmit{margin-top:12px;width:100%;padding:14px;border:none;border-radius:12px;font-weight:800;font-family:inherit;font-size:1.1rem;cursor:pointer;background:#0b5fa5;color:#fff;}
-  #vFbSubmit:disabled{opacity:.55;cursor:default;}
-  #vFbMsg{margin:10px 0 0;font-weight:700;color:#b03a2e;min-height:1.2em;}
-  #vFbDoneStars{font-size:40px;line-height:1.2;color:#f5a623;letter-spacing:4px;}
+  /* v2.4: customer emoji-face feedback, front of delivered screen,
+     one tap submits (v2.3 was stars + submit button) */
+  #vFeedback{margin:14px 0 4px;background:#fff;border:2px solid #0b5fa5;border-radius:16px;padding:18px 14px;text-align:center;box-shadow:0 4px 18px rgba(11,95,165,.18);}
+  #vFbTitle{font-size:1.35rem;margin:0 0 10px;}
+  #vFbFaces{display:flex;justify-content:center;gap:4px;margin:6px 0 2px;}
+  .fb-face{font-size:52px;line-height:1.15;background:none;border:none;cursor:pointer;padding:6px 5px;font-family:inherit;filter:grayscale(.55);opacity:.62;transition:transform .12s,opacity .12s,filter .12s;-webkit-tap-highlight-color:transparent;}
+  .fb-face:active{transform:scale(1.18);}
+  .fb-face.on{filter:none;opacity:1;transform:scale(1.22);}
+  #vFbComment{width:100%;box-sizing:border-box;padding:12px;border:1.5px solid #b9cfd6;border-radius:10px;font-size:1rem;font-family:inherit;min-height:64px;resize:vertical;margin-top:12px;}
+  #vFbCommentSend{margin-top:10px;width:100%;padding:14px;border:none;border-radius:12px;font-weight:800;font-family:inherit;font-size:1.1rem;cursor:pointer;background:#0b5fa5;color:#fff;}
+  #vFbCommentSend:disabled{opacity:.55;cursor:default;}
+  #vFbMsg,#vFbCommentMsg{margin:10px 0 0;font-weight:700;color:#b03a2e;min-height:1.2em;}
+  #vFbDoneFaces{font-size:44px;line-height:1.25;}
+  #vFbDoneFaces span{filter:grayscale(.7);opacity:.45;padding:0 3px;}
+  #vFbDoneFaces span.on{filter:none;opacity:1;font-size:56px;}
   #vFbDoneComment{margin:8px 0 0;color:#444;overflow-wrap:anywhere;}
   #vChatSend{padding:12px 20px;border:none;border-radius:10px;font-weight:800;font-family:inherit;font-size:1rem;cursor:pointer;background:#0b5fa5;color:#fff;}
 </style>
@@ -87,6 +91,28 @@
   </div>
   <h1 id="vTitle"></h1>
   <p id="vStatus"></p>
+  <div id="vFeedback" style="display:none;">
+    <h2 id="vFbTitle"></h2>
+    <div id="vFbForm">
+      <div id="vFbFaces">
+        <button type="button" class="fb-face" data-face="1" aria-label="1">😡</button>
+        <button type="button" class="fb-face" data-face="2" aria-label="2">🙁</button>
+        <button type="button" class="fb-face" data-face="3" aria-label="3">🙂</button>
+        <button type="button" class="fb-face" data-face="4" aria-label="4">😄</button>
+        <button type="button" class="fb-face" data-face="5" aria-label="5">😍</button>
+      </div>
+      <p id="vFbMsg"></p>
+    </div>
+    <div id="vFbDone" style="display:none;">
+      <div id="vFbDoneFaces"></div>
+      <p id="vFbDoneComment"></p>
+      <div id="vFbCommentBox" style="display:none;">
+        <textarea id="vFbComment" maxlength="300"></textarea>
+        <button id="vFbCommentSend" type="button"></button>
+        <p id="vFbCommentMsg"></p>
+      </div>
+    </div>
+  </div>
   <p id="vSub"></p>
   <p id="vEta"></p>
   <p id="vDist"></p>
@@ -109,25 +135,6 @@
     <div class="chat-sendrow">
       <input id="vChatInput" type="text" maxlength="500" />
       <button id="vChatSend" type="button"></button>
-    </div>
-  </div>
-  <div id="vFeedback" style="display:none;">
-    <h2 id="vFbTitle"></h2>
-    <div id="vFbForm">
-      <div id="vFbStars">
-        <button type="button" class="fb-star" data-star="1" aria-label="1">★</button>
-        <button type="button" class="fb-star" data-star="2" aria-label="2">★</button>
-        <button type="button" class="fb-star" data-star="3" aria-label="3">★</button>
-        <button type="button" class="fb-star" data-star="4" aria-label="4">★</button>
-        <button type="button" class="fb-star" data-star="5" aria-label="5">★</button>
-      </div>
-      <textarea id="vFbComment" maxlength="300"></textarea>
-      <button id="vFbSubmit" type="button"></button>
-      <p id="vFbMsg"></p>
-    </div>
-    <div id="vFbDone" style="display:none;">
-      <div id="vFbDoneStars"></div>
-      <p id="vFbDoneComment"></p>
     </div>
   </div>
 </div>
@@ -616,11 +623,10 @@
       chatYou: 'আপনি',
       chatDriver: 'ড্রাইভার',
       chatOffice: 'Hongkong Cosmetics (অফিস)',
-      fbTitle: '⭐ Delivery কেমন ছিল? Star দিন',
+      fbTitle: 'Delivery কেমন ছিল? একটা মুখে চাপ দিন 👇',
       fbPh: 'কিছু লিখতে চাইলে লিখুন (ইচ্ছা হলে)…',
-      fbSubmit: 'Feedback পাঠান',
+      fbSubmit: 'Comment পাঠান',
       fbThanks: '🙏 ধন্যবাদ! আপনার feedback পৌঁছেছে।',
-      fbPick: 'আগে star বেছে নিন ⭐',
       fbError: 'পাঠানো যায়নি — আবার চেষ্টা করুন।'
     },
     en: {
@@ -653,11 +659,10 @@
       chatYou: 'You',
       chatDriver: 'Driver',
       chatOffice: 'Hongkong Cosmetics (Office)',
-      fbTitle: '⭐ How was your delivery? Tap the stars',
+      fbTitle: 'How was your delivery? Tap a face 👇',
       fbPh: 'Write a comment (optional)…',
-      fbSubmit: 'Send feedback',
+      fbSubmit: 'Send comment',
       fbThanks: '🙏 Thank you! Your feedback has been received.',
-      fbPick: 'Please tap the stars first ⭐',
       fbError: 'Could not send — please try again.'
     },
     ar: {
@@ -690,11 +695,10 @@
       chatYou: 'أنت',
       chatDriver: 'السائق',
       chatOffice: 'Hongkong Cosmetics (المكتب)',
-      fbTitle: '⭐ كيف كانت خدمة التوصيل؟ قيّم بالنجوم',
+      fbTitle: 'كيف كانت خدمة التوصيل؟ اضغط على وجه 👇',
       fbPh: 'اكتب تعليقًا إن أردت…',
-      fbSubmit: 'إرسال التقييم',
+      fbSubmit: 'إرسال التعليق',
       fbThanks: '🙏 شكرًا! وصل تقييمك.',
-      fbPick: 'اختر النجوم أولًا ⭐',
       fbError: 'تعذّر الإرسال — حاول مرة أخرى.'
     },
     hi: {
@@ -727,11 +731,10 @@
       chatYou: 'आप',
       chatDriver: 'Driver',
       chatOffice: 'Hongkong Cosmetics (Office)',
-      fbTitle: '⭐ Delivery कैसी थी? Star दें',
+      fbTitle: 'Delivery कैसी थी? एक face पर tap करें 👇',
       fbPh: 'कुछ लिखना चाहें तो लिखें (इच्छा हो तो)…',
-      fbSubmit: 'Feedback भेजें',
+      fbSubmit: 'Comment भेजें',
       fbThanks: '🙏 धन्यवाद! आपका feedback मिल गया।',
-      fbPick: 'पहले star चुनें ⭐',
       fbError: 'भेजा नहीं गया — फिर कोशिश करें।'
     },
     ml: {
@@ -764,11 +767,10 @@
       chatYou: 'നിങ്ങൾ',
       chatDriver: 'Driver',
       chatOffice: 'Hongkong Cosmetics (Office)',
-      fbTitle: '⭐ Delivery എങ്ങനെയുണ്ടായിരുന്നു? Star നൽകൂ',
+      fbTitle: 'Delivery എങ്ങനെയുണ്ടായിരുന്നു? ഒരു മുഖത്ത് അമർത്തൂ 👇',
       fbPh: 'എന്തെങ്കിലും എഴുതണമെങ്കിൽ എഴുതൂ (ഇഷ്ടമെങ്കിൽ)…',
-      fbSubmit: 'Feedback അയക്കൂ',
+      fbSubmit: 'Comment അയക്കൂ',
       fbThanks: '🙏 നന്ദി! നിങ്ങളുടെ feedback ലഭിച്ചു.',
-      fbPick: 'ആദ്യം star തിരഞ്ഞെടുക്കൂ ⭐',
       fbError: 'അയക്കാൻ കഴിഞ്ഞില്ല — വീണ്ടും ശ്രമിക്കൂ.'
     }
   };
@@ -910,12 +912,14 @@
     feedback: document.getElementById('vFeedback'),
     fbTitle: document.getElementById('vFbTitle'),
     fbForm: document.getElementById('vFbForm'),
-    fbStars: document.getElementById('vFbStars'),
+    fbFaces: document.getElementById('vFbFaces'),
     fbComment: document.getElementById('vFbComment'),
-    fbSubmit: document.getElementById('vFbSubmit'),
+    fbCommentBox: document.getElementById('vFbCommentBox'),
+    fbCommentSend: document.getElementById('vFbCommentSend'),
+    fbCommentMsg: document.getElementById('vFbCommentMsg'),
     fbMsg: document.getElementById('vFbMsg'),
     fbDone: document.getElementById('vFbDone'),
-    fbDoneStars: document.getElementById('vFbDoneStars'),
+    fbDoneFaces: document.getElementById('vFbDoneFaces'),
     fbDoneComment: document.getElementById('vFbDoneComment')
   };
 
@@ -990,18 +994,23 @@
     el.chat.style.display = 'none';
   }
 
-  /* v2.3: customer star feedback, shown only after a real delivery
-     (done, never ended) when the node carries driverId (published
-     by the app since v2.3 — older links simply get no card).
-     Storage: PUT fleet/<driverId>/feedback/<token> — fleet write is
-     allowed by the rules, fleet READ is admin-only, so the GM panel
-     reads ratings and customers can never read each other's. The
-     same payload is mirrored onto live/<token>.feedback (PATCH) so
-     a reload shows the submitted stars read-only — the viewer
-     cannot read the fleet node back. localStorage is a third copy
-     for the same browser if the mirror write failed. Polling
-     re-renders every 3 s, so the form is only ever re-labelled,
-     never cleared, while the customer is choosing/typing. */
+  /* v2.4: customer emoji-face feedback (v2.3 was stars). The
+     moment a real delivery completes (done, never ended) the face
+     row sits at the FRONT of the delivered screen and ONE tap
+     submits instantly — no separate submit button. Faces:
+     😡1 🙁2 🙂3 😄4 😍5, stored as stars:1-5 (same payload as
+     v2.3, so panel averages keep working). Shown only when the
+     node carries driverId (app since v2.3 — older links get no
+     card). Storage: PUT fleet/<driverId>/feedback/<token> — fleet
+     write is allowed by the rules, fleet READ is admin-only, so
+     the GM panel reads ratings and customers can never read each
+     other's. Mirrored onto live/<token>.feedback (PATCH) +
+     localStorage so a reload shows the chosen face read-only.
+     After the tap an optional comment can still be added; it
+     updates the same feedback node, rating itself never changes.
+     Polling re-renders every 3 s, so state/typing is never
+     cleared by a re-render. */
+  var FB_FACES = ['😡', '🙁', '🙂', '😄', '😍'];
   var fbStars = 0, fbDriverId = null, fbSubmitted = null, fbBusy = false;
   function fbValid(f){
     return (f && typeof f === 'object' && typeof f.stars === 'number' &&
@@ -1013,11 +1022,15 @@
       return raw ? fbValid(JSON.parse(raw)) : null;
     }catch(e){ return null; }
   }
+  function fbLang(){
+    var S = STR[pickLang(null)] || STR.en;
+    return STR[document.documentElement.lang] || S;
+  }
   function fbPaint(){
-    var btns = el.fbStars.querySelectorAll('.fb-star');
+    var btns = el.fbFaces.querySelectorAll('.fb-face');
     for(var i = 0; i < btns.length; i++){
-      var n = Number(btns[i].getAttribute('data-star'));
-      btns[i].className = 'fb-star' + (n <= fbStars ? ' on' : '');
+      var n = Number(btns[i].getAttribute('data-face'));
+      btns[i].className = 'fb-face' + (n === fbStars ? ' on' : '');
     }
   }
   function fbShowDone(f, S){
@@ -1025,43 +1038,36 @@
     el.fbTitle.textContent = S.fbThanks;
     el.fbForm.style.display = 'none';
     el.fbDone.style.display = '';
-    var stars = '';
-    for(var i = 1; i <= 5; i++) stars += (i <= f.stars) ? '★' : '☆';
-    el.fbDoneStars.textContent = stars;
-    el.fbDoneComment.textContent = (typeof f.comment === 'string') ? f.comment : '';
+    el.fbDoneFaces.innerHTML = '';
+    for(var i = 1; i <= 5; i++){
+      var sp = document.createElement('span');
+      sp.textContent = FB_FACES[i - 1];
+      if(i === Math.round(f.stars)) sp.className = 'on';
+      el.fbDoneFaces.appendChild(sp);
+    }
+    var comment = (typeof f.comment === 'string') ? f.comment : '';
+    el.fbDoneComment.textContent = comment;
+    /* optional comment after the one-tap rating; box hidden once
+       a comment exists. Never touch the textarea value here —
+       the 3 s poll re-runs this while the customer may type. */
+    el.fbCommentBox.style.display = comment ? 'none' : '';
+    el.fbComment.placeholder = S.fbPh;
+    el.fbCommentSend.textContent = S.fbSubmit;
   }
   function updateFeedback(node, S){
+    if(node && typeof node.driverId === 'string' && node.driverId)
+      fbDriverId = node.driverId;
     var existing = fbSubmitted || fbValid(node && node.feedback) || fbStored();
     if(existing){ fbSubmitted = existing; fbShowDone(existing, S); return; }
-    if(!node || typeof node.driverId !== 'string' || !node.driverId){
-      el.feedback.style.display = 'none'; return;
-    }
-    fbDriverId = node.driverId;
+    if(!fbDriverId){ el.feedback.style.display = 'none'; return; }
     el.feedback.style.display = '';
     el.fbDone.style.display = 'none';
     el.fbForm.style.display = '';
     el.fbTitle.textContent = S.fbTitle;
-    el.fbComment.placeholder = S.fbPh;
-    el.fbSubmit.textContent = S.fbSubmit;
     fbPaint();
   }
   function hideFeedback(){ el.feedback.style.display = 'none'; }
-  function submitFeedback(){
-    if(fbBusy || fbSubmitted || !id || !fbDriverId || typeof fetch !== 'function')
-      return Promise.resolve(false);
-    var S = STR[pickLang(null)] || STR.en;
-    /* language follows the node; the last render set the labels —
-       re-derive from the document lang the render applied. */
-    S = STR[document.documentElement.lang] || S;
-    if(fbStars < 1){ el.fbMsg.textContent = S.fbPick; return Promise.resolve(false); }
-    fbBusy = true;
-    el.fbSubmit.disabled = true;
-    el.fbMsg.textContent = '';
-    var payload = {
-      stars: fbStars,
-      comment: String(el.fbComment.value || '').trim().slice(0, 300),
-      ts: Date.now()
-    };
+  function fbWrite(payload){
     return fetch(FB_BASE + '/fleet/' + encodeURIComponent(fbDriverId) +
         '/feedback/' + encodeURIComponent(id) + '.json', {
         method: 'PUT', headers: { 'Content-Type': 'application/json' },
@@ -1077,28 +1083,63 @@
           method: 'PATCH', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ feedback: payload })
         }).catch(function(){});
-      })
+      });
+  }
+  function submitFeedback(value){
+    if(fbBusy || fbSubmitted || !id || !fbDriverId ||
+       typeof fetch !== 'function' || !(value >= 1 && value <= 5))
+      return Promise.resolve(false);
+    var S = fbLang();
+    fbStars = value;
+    fbPaint();
+    fbBusy = true;
+    el.fbMsg.textContent = '';
+    var payload = { stars: value, comment: '', ts: Date.now() };
+    return fbWrite(payload)
       .then(function(){ fbBusy = false; fbShowDone(payload, S); return true; })
       .catch(function(){
         fbBusy = false;
-        el.fbSubmit.disabled = false;
         el.fbMsg.textContent = S.fbError;
         return false;
       });
   }
+  function sendFbComment(){
+    if(fbBusy || !fbSubmitted || !id || !fbDriverId ||
+       typeof fetch !== 'function')
+      return Promise.resolve(false);
+    var text = String(el.fbComment.value || '').trim().slice(0, 300);
+    if(!text) return Promise.resolve(false);
+    var S = fbLang();
+    fbBusy = true;
+    el.fbCommentSend.disabled = true;
+    el.fbCommentMsg.textContent = '';
+    var payload = { stars: fbSubmitted.stars, comment: text,
+      ts: (typeof fbSubmitted.ts === 'number') ? fbSubmitted.ts : Date.now() };
+    return fbWrite(payload)
+      .then(function(){
+        fbBusy = false;
+        el.fbCommentSend.disabled = false;
+        fbShowDone(payload, S);
+        return true;
+      })
+      .catch(function(){
+        fbBusy = false;
+        el.fbCommentSend.disabled = false;
+        el.fbCommentMsg.textContent = S.fbError;
+        return false;
+      });
+  }
   (function(){
-    var btns = el.fbStars.querySelectorAll('.fb-star');
+    var btns = el.fbFaces.querySelectorAll('.fb-face');
     for(var i = 0; i < btns.length; i++){
       (function(btn){
         btn.addEventListener('click', function(){
-          if(fbSubmitted) return;
-          fbStars = Number(btn.getAttribute('data-star')) || 0;
-          el.fbMsg.textContent = '';
-          fbPaint();
+          if(fbSubmitted || fbBusy) return;
+          submitFeedback(Number(btn.getAttribute('data-face')) || 0);
         });
       })(btns[i]);
     }
-    el.fbSubmit.addEventListener('click', submitFeedback);
+    el.fbCommentSend.addEventListener('click', sendFbComment);
   })();
   var map = null, driverMk = null, stopMk = null, mapFitted = false, lastRoadPos = null;
   /* v2.0: Google-Maps-like viewer — follow the truck until the
