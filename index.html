@@ -614,6 +614,7 @@
       meTitle: '{name} — live location',
       moving: '🚗 আসছে',
       stopped: '⏸ দাঁড়িয়ে আছে',
+      liveOff: '⏸ Live location এখন বন্ধ আছে',
       stale: '⚠️ শেষ update {m} মিনিট আগে — connection ধীর হতে পারে',
       ahead: 'আপনার আগে আরও {n} জনের delivery বাকি',
       youNext: 'আপনারটাই পরের delivery 🎉',
@@ -650,6 +651,7 @@
       meTitle: '{name} — live location',
       moving: '🚗 On the way',
       stopped: '⏸ Stopped right now',
+      liveOff: '⏸ Live location is off right now',
       stale: '⚠️ Last updated {m} min ago — connection may be slow',
       ahead: '{n} more deliveries before yours',
       youNext: 'Yours is the next delivery 🎉',
@@ -686,6 +688,7 @@
       meTitle: '{name} — live location',
       moving: '🚗 قادم',
       stopped: '⏸ متوقف الآن',
+      liveOff: '⏸ الموقع المباشر متوقف الآن',
       stale: '⚠️ آخر تحديث قبل {m} دقيقة — قد يكون الاتصال بطيئًا',
       ahead: 'تبقّى {n} توصيلات قبل توصيلك',
       youNext: 'توصيلك هو التالي 🎉',
@@ -722,6 +725,7 @@
       meTitle: '{name} — live location',
       moving: '🚗 आ रहा है',
       stopped: '⏸ अभी रुका हुआ है',
+      liveOff: '⏸ Live location अभी बंद है',
       stale: '⚠️ आख़िरी update {m} मिनट पहले — connection धीमा हो सकता है',
       ahead: 'आपसे पहले और {n} लोगों की delivery बाकी है',
       youNext: 'अगली delivery आपकी ही है 🎉',
@@ -758,6 +762,7 @@
       meTitle: '{name} — live location',
       moving: '🚗 വരുന്നു',
       stopped: '⏸ ഇപ്പോൾ നിർത്തിയിരിക്കുന്നു',
+      liveOff: '⏸ Live location ഇപ്പോൾ ഓഫാണ്',
       stale: '⚠️ അവസാന update {m} മിനിറ്റ് മുമ്പ് — connection പതുക്കെയാകാം',
       ahead: 'നിങ്ങൾക്ക് മുമ്പ് ഇനി {n} പേരുടെ delivery ബാക്കിയുണ്ട്',
       youNext: 'അടുത്ത delivery നിങ്ങളുടേതാണ് 🎉',
@@ -794,6 +799,7 @@
       meTitle: '{name} — 实时位置',
       moving: '🚗 正在路上',
       stopped: '⏸ 目前已停下',
+      liveOff: '⏸ 实时位置目前已关闭',
       stale: '⚠️ 上次更新在 {m} 分钟前 — 连接可能较慢',
       ahead: '在您之前还有 {n} 单配送',
       youNext: '下一单就是您的 🎉',
@@ -876,6 +882,8 @@
     return Math.max(0, (typeof now === 'number' ? now : Date.now()) - t);
   }
   function moveState(node, now){
+    /* v3.1: driver turned Live OFF — stopped, however fresh. */
+    if(node && node.liveOff === true) return 'liveoff';
     var age = nodeAgeMs(node, now);
     if(age == null || age > STALE_MS) return 'stale';
     if(node && typeof node.speedKmh === 'number') return node.speedKmh >= 3 ? 'moving' : 'stopped';
@@ -1604,7 +1612,9 @@
     var dLat = isDel ? node.driverLat : node.lat, dLng = isDel ? node.driverLng : node.lng;
     el.title.textContent = isDel ? S.delTitle : fmtT(S.meTitle, { name: node.name || 'HK Cosmetics' });
     var ms = moveState(node);
-    if(ms === 'stale'){
+    if(ms === 'liveoff'){
+      el.status.textContent = S.liveOff || S.stopped;
+    } else if(ms === 'stale'){
       var ageM = nodeAgeMs(node);
       el.status.textContent = fmtT(S.stale, { m: Math.max(1, Math.round((ageM || 0) / 60000)) });
     } else {
@@ -1623,7 +1633,7 @@
         dMeters = distM({ lat: dLat, lng: dLng }, { lat: node.stopLat, lng: node.stopLng });
       }
       el.dist.textContent = (dMeters != null) ? fmtT(S.distLine, { d: fmtDist(dMeters) }) : '';
-      var etaLive = (ms === 'stale') ? null : liveEtaMins(node, dMeters);
+      var etaLive = (ms === 'stale' || ms === 'liveoff') ? null : liveEtaMins(node, dMeters);
       el.eta.textContent = (etaLive != null) ? fmtT(S.eta, { m: etaLive }) : '';
       el.left.textContent = '';
     } else if(typeof node.nextLat === 'number' && typeof node.nextLng === 'number' &&
@@ -1642,7 +1652,7 @@
         speedKmh: node.speedKmh,
         etaMins: (typeof node.etaMins === 'number') ? node.etaMins : node.etaMin
       }, mMeters);
-      el.eta.textContent = (ms !== 'stale' && mEta != null) ? fmtT(S.eta, { m: mEta }) : '';
+      el.eta.textContent = (ms !== 'stale' && ms !== 'liveoff' && mEta != null) ? fmtT(S.eta, { m: mEta }) : '';
       el.left.textContent = (typeof node.remaining === 'number') ? fmtT(S.meLeft, { n: node.remaining }) : '';
     } else { el.sub.textContent = ''; el.eta.textContent = ''; el.dist.textContent = ''; el.left.textContent = ''; }
     if(typeof dLat !== 'number' || typeof dLng !== 'number'){ el.map.style.display = 'none'; return; }
