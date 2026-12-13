@@ -690,6 +690,7 @@
       pwChangeFail: 'Could not change the password — please try again.',
       unknown: 'unknown', agoS: '{n}s ago', agoM: '{n}m ago', agoH: '{n}h ago',
       lastSeen: 'Last seen {t}', deliveringTo: 'Delivering → {name}', nextStop: 'next stop',
+      liveOff: '🔴 Live OFF — off duty',
       freeMoving: 'Free — moving', stopped: 'Stopped',
       pinsLine: 'Pins today: {a} · Delivered today: {b} · Left: {c}',
       fitEveryone: 'Fit everyone on the map',
@@ -735,6 +736,7 @@
       pwChangeFail: 'تعذّر تغيير كلمة المرور — حاول مرة أخرى.',
       unknown: 'غير معروف', agoS: 'قبل {n} ثانية', agoM: 'قبل {n} دقيقة', agoH: 'قبل {n} ساعة',
       lastSeen: 'آخر ظهور {t}', deliveringTo: 'يوصّل ← {name}', nextStop: 'المحطة التالية',
+      liveOff: '🔴 المباشر متوقف — خارج الدوام',
       freeMoving: 'حر — يتحرك', stopped: 'متوقف',
       pinsLine: 'دبابيس اليوم: {a} · تم توصيله اليوم: {b} · المتبقي: {c}',
       fitEveryone: 'إظهار الجميع على الخريطة',
@@ -780,6 +782,7 @@
       pwChangeFail: '无法修改密码 — 请重试。',
       unknown: '未知', agoS: '{n} 秒前', agoM: '{n} 分钟前', agoH: '{n} 小时前',
       lastSeen: '最后在线 {t}', deliveringTo: '正在配送 → {name}', nextStop: '下一站',
+      liveOff: '🔴 实时已关闭 — 非工作时间',
       freeMoving: '空闲 — 移动中', stopped: '已停下',
       pinsLine: '今日图钉：{a} · 今日已送达：{b} · 剩余：{c}',
       fitEveryone: '在地图上显示所有人',
@@ -1069,6 +1072,9 @@
 
   /* ================= fleet view ================= */
   function isConnected(p, now){
+    /* v3.1: Live OFF (off duty) is never "connected", however
+       fresh the final offline write is. */
+    if(p && p.liveOn === false) return false;
     return !!(p && typeof p.ts === 'number' && (now - p.ts) <= CONNECTED_MS && (now - p.ts) >= -30000);
   }
   function agoText(ts, now){
@@ -1080,6 +1086,7 @@
     return PT('agoH', { n: Math.round(m / 60) });
   }
   function statusOf(p, now){
+    if(p && p.liveOn === false) return { key: 'liveoff', text: PT('liveOff') };
     if(!isConnected(p, now)) return { key: 'offline', text: PT('lastSeen', { t: agoText(p && p.ts, now) }) };
     if(p.delivering) return { key: 'delivering', text: PT('deliveringTo', { name: p.nextName || PT('nextStop') }) };
     if(p.moving) return { key: 'free', text: PT('freeMoving') };
