@@ -445,6 +445,35 @@
       if(this.glMarker) this.glMarker.setLngLat([this.latlng.lng, this.latlng.lat]);
       return this;
     };
+    /* v3.4 smooth vehicle movement: animate between GPS fixes
+       (rAF lerp over the fix interval) instead of teleporting.
+       Big jumps (>2 km, new run/reopen) snap instantly. */
+    Marker.prototype.setLatLngSmooth = function(latlng, durMs, onStep){
+      var to = Array.isArray(latlng) ? { lat: latlng[0], lng: latlng[1] } : latlng;
+      var from = this.latlng;
+      if(!from || typeof requestAnimationFrame !== 'function'){ return this.setLatLng(to); }
+      var dLat=(to.lat-from.lat)*111320, dLng=(to.lng-from.lng)*111320*Math.cos(from.lat*Math.PI/180);
+      if(Math.sqrt(dLat*dLat+dLng*dLng) > 2000){ if(this._glideId!=null) cancelAnimationFrame(this._glideId); this._glideId=null; return this.setLatLng(to); }
+      if(dLat===0 && dLng===0) return this;
+      var now=(typeof performance!=='undefined'&&performance.now)?performance.now():Date.now();
+      var gap=this._lastFixAt?now-this._lastFixAt:0; this._lastFixAt=now;
+      var dur=durMs||Math.max(1800,Math.min(6000,gap||3000));
+      this._glideFrom={lat:from.lat,lng:from.lng}; this._glideTo=to; this._glideStart=now; this._glideDur=dur; this._glideCb=onStep||null;
+      var self=this;
+      if(this._glideId==null){
+        var step=function(t){
+          self._glideId=null;
+          var k=Math.min(1,(t-self._glideStart)/self._glideDur);
+          var gp={lat:self._glideFrom.lat+(self._glideTo.lat-self._glideFrom.lat)*k,
+                  lng:self._glideFrom.lng+(self._glideTo.lng-self._glideFrom.lng)*k};
+          self.setLatLng([gp.lat,gp.lng]);
+          if(self._glideCb) try{ self._glideCb(gp); }catch(e){}
+          if(k<1) self._glideId=requestAnimationFrame(step);
+        };
+        this._glideId=requestAnimationFrame(step);
+      }
+      return this;
+    };
     Marker.prototype.getLatLng = function(){ return this.latlng; };
     Marker.prototype.setIcon = function(icon){
       this.opts.icon = icon;
@@ -953,7 +982,7 @@
       setToken(tok);
       showApp(user.email || '', user.uid || '');
       poll();
-      if(!pollTimer) pollTimer = setInterval(poll, 3000); /* v1.4: was 5 s — closer tracking */
+      if(!pollTimer) pollTimer = setInterval(poll, 2000); /* v1.4: was 5 s — closer tracking */
     }).catch(function(){ expireSession(); });
   }
   function initAuth(){
@@ -1637,7 +1666,7 @@
           })(p);
           markers[p.id] = mk;
         } else {
-          mk.setLatLng([p.lat, p.lng]);
+          mk.setLatLngSmooth([p.lat, p.lng]);
           try{ mk.setIcon(iconFor(p, conn)); }catch(e){}
         }
         applyMarkerFacing(p.id);
@@ -1656,7 +1685,7 @@
       var fp = null;
       lastPeople.forEach(function(p){ if(p.id === followId) fp = p; });
       if(fp && typeof fp.lat === 'number' && typeof fp.lng === 'number')
-        map.hkEaseCamera({ lat: fp.lat, lng: fp.lng, duration: 900 });
+        map.hkEaseCamera({ lat: fp.lat, lng: fp.lng, duration: 2000 });
     }
     renderAlerts(lastPeople);
     elCount.textContent = PT('connectedNow', { n: connected });
