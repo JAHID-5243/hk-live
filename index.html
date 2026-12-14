@@ -183,7 +183,7 @@
         maxZoom: 19, minZoom: 3, maxPitch: 60,
         attributionControl: { compact: true },
         dragRotate: true, touchPitch: true,
-        fadeDuration: 80, collectResourceTiming: false
+        fadeDuration: 80, collectResourceTiming: false, maxTileCacheSize: 256 /* v3.5: reuse tiles, less re-download */
       });
       if(this.gl.touchZoomRotate && this.gl.touchZoomRotate.enableRotation)
         this.gl.touchZoomRotate.enableRotation();
