@@ -403,6 +403,35 @@
       if(this.glMarker) this.glMarker.setLngLat([this.latlng.lng, this.latlng.lat]);
       return this;
     };
+    /* v3.4 smooth vehicle movement: animate between GPS fixes
+       (rAF lerp over the fix interval) instead of teleporting.
+       Big jumps (>2 km, new run/reopen) snap instantly. */
+    Marker.prototype.setLatLngSmooth = function(latlng, durMs, onStep){
+      var to = Array.isArray(latlng) ? { lat: latlng[0], lng: latlng[1] } : latlng;
+      var from = this.latlng;
+      if(!from || typeof requestAnimationFrame !== 'function'){ return this.setLatLng(to); }
+      var dLat=(to.lat-from.lat)*111320, dLng=(to.lng-from.lng)*111320*Math.cos(from.lat*Math.PI/180);
+      if(Math.sqrt(dLat*dLat+dLng*dLng) > 2000){ if(this._glideId!=null) cancelAnimationFrame(this._glideId); this._glideId=null; return this.setLatLng(to); }
+      if(dLat===0 && dLng===0) return this;
+      var now=(typeof performance!=='undefined'&&performance.now)?performance.now():Date.now();
+      var gap=this._lastFixAt?now-this._lastFixAt:0; this._lastFixAt=now;
+      var dur=durMs||Math.max(1800,Math.min(6000,gap||3000));
+      this._glideFrom={lat:from.lat,lng:from.lng}; this._glideTo=to; this._glideStart=now; this._glideDur=dur; this._glideCb=onStep||null;
+      var self=this;
+      if(this._glideId==null){
+        var step=function(t){
+          self._glideId=null;
+          var k=Math.min(1,(t-self._glideStart)/self._glideDur);
+          var gp={lat:self._glideFrom.lat+(self._glideTo.lat-self._glideFrom.lat)*k,
+                  lng:self._glideFrom.lng+(self._glideTo.lng-self._glideFrom.lng)*k};
+          self.setLatLng([gp.lat,gp.lng]);
+          if(self._glideCb) try{ self._glideCb(gp); }catch(e){}
+          if(k<1) self._glideId=requestAnimationFrame(step);
+        };
+        this._glideId=requestAnimationFrame(step);
+      }
+      return this;
+    };
     Marker.prototype.getLatLng = function(){ return this.latlng; };
     Marker.prototype.setIcon = function(icon){
       this.opts.icon = icon;
@@ -1342,8 +1371,8 @@
      then jumping, visibly behind the real vehicle. A jump of more
      than 2 km (link reopened, new run) snaps instantly instead of
      gliding across the map. */
-  var POLL_MS = 3000;
-  var GLIDE_MS = 2500;
+  var POLL_MS = 2000;
+  var GLIDE_MS = 4500; /* v3.4: span the whole publish+poll gap, no stop-jump */
   var glideFrom = null, glideTo = null, glideStart = 0, glideId = null;
   function glideStep(now){
     glideId = null;
@@ -1359,20 +1388,9 @@
   }
   function glideDriverTo(pos){
     if(!driverMk) return;
-    var cur = null;
-    try{ cur = driverMk.getLatLng(); }catch(e){ cur = null; }
-    if(!cur || typeof requestAnimationFrame !== 'function' ||
-       distM({ lat: cur.lat, lng: cur.lng }, pos) > 2000){
-      if(glideId != null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(glideId);
-      glideId = null; glideFrom = null; glideTo = null;
-      driverMk.setLatLng([pos.lat, pos.lng]);
-      return;
-    }
-    glideFrom = { lat: cur.lat, lng: cur.lng };
-    glideTo = { lat: pos.lat, lng: pos.lng };
-    glideStart = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
-    if(glideId == null) glideId = requestAnimationFrame(glideStep);
+    driverMk.setLatLngSmooth([pos.lat, pos.lng], null, function(gp){ anchorRouteTo(gp); });
   }
+
 
   function ensureMap(){
     if(map || typeof L === 'undefined') return;
@@ -1688,7 +1706,7 @@
       /* Follow the truck (north-up unless the customer rotated the
          map — his bearing/pitch are kept). */
       lastFollowPos = { lat: dLat, lng: dLng };
-      map.hkEaseCamera({ lat: dLat, lng: dLng, duration: 900 });
+      map.hkEaseCamera({ lat: dLat, lng: dLng, duration: 2000 });
     }
     anchorRouteTo(dPos);
     if(destPos) maybeRoute(dPos, destPos, S, lang); else clearRoute();
