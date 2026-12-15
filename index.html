@@ -946,6 +946,9 @@
   });
   function classify(node){
     if(!node || typeof node !== 'object') return 'off';
+    /* v4.4: during the driver's 10-min arrival hold the node is
+       still live (done:false) — done appears only when the pin
+       closes, then stays for feedback. */
     if(node.done) return node.ended ? 'ended' : 'done';
     if(node.kind === 'me' || node.kind === 'delivery') return 'live';
     return 'off';
