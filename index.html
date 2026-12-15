@@ -1663,6 +1663,57 @@
     refreshRoute(dPos, dest, S, lang);
   }
 
+  /* v4.2 KEEP SCREEN ON: the customer watches the van come —
+     the phone must not dim/lock mid-delivery. Screen Wake Lock
+     API while the delivery is live (released when done/ended/
+     live-off, so we never drain a battery for a finished link).
+     The browser auto-releases the lock when the tab is hidden,
+     so re-acquire on visibilitychange back to visible; also
+     retry on the customer's first tap (some browsers only grant
+     it after a user gesture). Unsupported browsers (old Safari)
+     simply keep the old behaviour — no error, no fake claim. */
+  var hkWakeWant = false, hkWakeLock = null, hkWakePending = false, hkWakeLastTry = 0;
+  function hkWakeAcquire(){
+    if(!hkWakeWant || hkWakeLock || hkWakePending) return;
+    if(typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+    if(!(typeof navigator !== 'undefined' && navigator.wakeLock &&
+         typeof navigator.wakeLock.request === 'function')) return;
+    hkWakePending = true; hkWakeLastTry = Date.now();
+    try{
+      navigator.wakeLock.request('screen').then(function(lock){
+        hkWakePending = false;
+        if(!hkWakeWant){ try{ lock.release(); }catch(e){} return; }
+        hkWakeLock = lock;
+        try{
+          lock.addEventListener('release', function(){
+            if(hkWakeLock === lock) hkWakeLock = null;
+            hkWakeAcquire(); /* re-grab if still live + visible */
+          });
+        }catch(e){}
+      }).catch(function(){ hkWakePending = false; /* denied: retry on tap/visible */ });
+    }catch(e){ hkWakePending = false; }
+  }
+  function hkWakeUpdate(want){
+    var was = hkWakeWant;
+    hkWakeWant = !!want;
+    if(hkWakeWant){
+      /* Acquire on becoming live; if denied/released, retry at
+         most every 10s from the poll render — never spam. */
+      if(!was || (!hkWakeLock && Date.now() - hkWakeLastTry > 10000)) hkWakeAcquire();
+      return;
+    }
+    if(hkWakeLock){ try{ hkWakeLock.release(); }catch(e){} hkWakeLock = null; }
+  }
+  if(typeof document !== 'undefined' && document.addEventListener){
+    document.addEventListener('visibilitychange', function(){
+      if(document.visibilityState === 'visible') hkWakeAcquire();
+    });
+    /* Gesture fallback: if the first request was denied for lack
+       of interaction, the customer's next tap re-tries. */
+    document.addEventListener('pointerdown', hkWakeAcquire, { passive: true });
+    document.addEventListener('touchstart', hkWakeAcquire, { passive: true });
+  }
+
   function render(node){
     lastNode = node;
     var lang = pickLang(node);
@@ -1672,6 +1723,8 @@
     document.documentElement.lang = lang;
     document.documentElement.dir = (lang === 'ar') ? 'rtl' : 'ltr';
     var state = classify(node);
+    /* Screen on only while a delivery is actually live. */
+    hkWakeUpdate(state === 'live' && !(node && node.liveOff === true));
     if(state === 'off'){
       el.title.textContent = S.offTitle;
       el.title.className = '';
@@ -1839,6 +1892,7 @@
   window.HKViewer = { classify: classify, moveState: moveState, nodeAgeMs: nodeAgeMs, staleMs: STALE_MS, strings: STR, render: render, pollNow: poll, fmtT: fmtT, pickLang: pickLang, distM: distM, fmtDist: fmtDist, liveEtaMins: liveEtaMins, deliveredAtLine: deliveredAtLine, waNumber: waNumber, sendChat: sendChat, submitFeedback: submitFeedback,
     feedbackState: function(){ return { stars: fbStars, driverId: fbDriverId, submitted: fbSubmitted }; }, hasRoute: function(){ return !!routeLine; }, driverCar: function(){ return !!driverMkCar; },
     setLang: setViewerLang, lang: function(){ return lastLang; }, trDetect: hkTrDetect, trMsgLang: hkTrMsgLang, pollMs: POLL_MS, glideMs: GLIDE_MS,
+    wakeLockState: function(){ return { want: hkWakeWant, held: !!hkWakeLock }; },
     heading: function(){ return truckHeading; },
     following: function(){ return followTruck; },
     truckRotation: function(){ return driverMk ? driverMk.rotation : null; },
