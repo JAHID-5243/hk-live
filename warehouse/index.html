@@ -201,6 +201,7 @@
 </div>
 
 <script src="maplibre-gl.js"></script>
+<script src="../hk-traffic.js"></script>
 <script>
   /* v2.0 MAP ENGINE (viewer + panel): MapLibre GL bundled locally
      (no CDN), the same engine + look as the driver app since v1.8.
@@ -1225,6 +1226,7 @@
       });
       mapCtls.setLiveOn(true);
     }
+    if(window.HKTraffic) HKTraffic.attach(map, document.getElementById('fleetMap'));
     map.hkOnGesture = function(){
       if(followId && !followPaused){
         followPaused = true;
