@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Hong Kong Cosmetics Trading — Live Traffic</title>
+  <style>
+    html,body,#trafficMap{height:100%;margin:0}
+    body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#e8e4e6}
+    #trafficMap{position:relative}
+  </style>
+</head>
+<body>
+  <div id="trafficMap" aria-label="Google live traffic map"></div>
+  <script src="../hk-traffic.js"></script>
+  <script>
+    (function () {
+      var q = new URLSearchParams(location.search);
+      HKTraffic.standalone(document.getElementById('trafficMap'), {
+        lat: q.get('lat'),
+        lng: q.get('lng'),
+        zoom: q.get('zoom')
+      });
+    })();
+  </script>
+</body>
+</html>
