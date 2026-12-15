@@ -23,15 +23,15 @@
   .hk-truck-badge.off{filter:grayscale(1);opacity:.55;}
   .hk-truck-rot{display:flex;align-items:center;justify-content:center;transition:transform .45s ease;}
   .hk-van-wrap{position:relative;width:84px;height:45px;line-height:1;}
-  .hk-van-photo{position:absolute;left:20px;top:5px;width:17px;height:17px;border-radius:50%;object-fit:cover;border:1.5px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.45);background:#dfeae8;}
+  .hk-van-photo{position:absolute;left:18px;top:3px;width:21px;height:21px;border-radius:50%;object-fit:cover;border:1.5px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.45);background:#dfeae8;}
   .hk-van-plate{position:absolute;left:50%;bottom:-10px;transform:translateX(-50%);width:max-content;max-width:118px;overflow:visible;white-space:normal;word-break:break-word;text-align:center;background:#fff;color:#111;border:1.5px solid #333;border-radius:3px;padding:1px 5px;font-size:8px;font-weight:900;letter-spacing:.3px;line-height:1.25;box-shadow:0 1px 4px rgba(0,0,0,.45);z-index:3;}
   .hk-person-badge{width:38px;height:38px;border-radius:50%;background:#fff;border:3px solid #0b5fa5;box-shadow:0 0 8px rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;font-size:20px;line-height:1;}
   .hk-person-badge.off{filter:grayscale(1);opacity:.55;}
-  .hk-map-ctls{position:absolute;top:12px;inset-inline-end:12px;z-index:5;display:flex;flex-direction:column;gap:10px;align-items:center;}
-  .hk-ctl{width:48px;height:48px;border-radius:50%;border:none;background:#fff;color:#173a35;font-size:26px;font-weight:700;line-height:1;box-shadow:0 2px 8px rgba(0,0,0,.35);cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0;font-family:inherit;}
+  .hk-map-ctls{position:absolute;top:12px;inset-inline-end:12px;z-index:5;display:flex;flex-direction:column;gap:8px;align-items:center;}
+  .hk-ctl{width:44px;height:44px;border-radius:50%;border:none;background:#fff;color:#173a35;font-size:22px;font-weight:700;line-height:1;box-shadow:0 2px 8px rgba(0,0,0,.35);cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0;font-family:inherit;}
   .hk-ctl:active{background:#e3effa;}
-  .hk-ctl .hk-compass-needle{display:block;font-size:24px;transition:transform .2s ease;}
-  .hk-ctl-live{width:56px;height:56px;background:#1a73e8;color:#fff;font-size:26px;}
+  .hk-ctl .hk-compass-needle{display:block;font-size:20px;transition:transform .2s ease;}
+  .hk-ctl-live{width:48px;height:48px;background:#1a73e8;color:#fff;font-size:22px;}
   .hk-ctl-live.hk-off{background:#fff;color:#1a73e8;}
   .hk-ctl-live:active{background:#1557b0;color:#fff;}
 </style>
@@ -325,7 +325,8 @@
           bearing: (typeof cam.bearing === 'number') ? cam.bearing : this.hkBearing(),
           pitch: (typeof cam.pitch === 'number') ? cam.pitch : this.hkPitch(),
           padding: { top: cam.paddingTop || 0, bottom: 0, left: 0, right: 0 },
-          duration: cam.duration || 900, essential: true
+          duration: cam.duration || 900, essential: true,
+          easing: cam.linear ? function(t){ return t; } : undefined
         });
       }catch(e){}
     };
@@ -453,16 +454,15 @@
       if(this.glMarker) this.glMarker.setLngLat([this.latlng.lng, this.latlng.lat]);
       return this;
     };
-    /* v4.1 fully smooth vehicle movement — dead reckoning.
-       Old glide reached the last fix then FROZE until the next
-       fix (stop-start on the customer phone, worse when GPS /
-       network / battery mode made publish gaps of 5-15 s).
-       Now: velocity is estimated from successive fixes, the
-       marker keeps rolling past the last fix along that velocity
-       with gentle decay (never a hard freeze), and each frame
-       eases toward the predicted position, so motion is
-       continuous at any publish cadence. Duplicate poll targets
-       no longer restart/slow the glide. Big jumps (>2 km) snap. */
+    /* Smooth vehicle movement — spring dead reckoning.
+       Velocity is estimated from successive fixes and the marker
+       keeps rolling past the last fix with gently decaying
+       velocity (no hard freeze between GPS/publish gaps). A
+       critically-damped spring with velocity feed-forward moves
+       the marker every animation frame, so its own velocity is
+       continuous: a new fix never makes it jump, reverse sharply
+       or stop-start like Google Maps' arrow. Duplicate poll
+       targets do not restart anything. Big jumps (>2 km) snap. */
     Marker.prototype.setLatLngSmooth = function(latlng, durMs, onStep){
       var to = Array.isArray(latlng) ? { lat: latlng[0], lng: latlng[1] } : latlng;
       var from = this.latlng;
@@ -471,31 +471,36 @@
       function distM(a,b){ var dLat=(b.lat-a.lat)*111320, dLng=(b.lng-a.lng)*111320*cosLat; return Math.sqrt(dLat*dLat+dLng*dLng); }
       if(distM(from,to) > 2000){
         if(this._glideId!=null) cancelAnimationFrame(this._glideId);
-        this._glideId=null; this._drVel=null; this._drFix=null; this._drFixAt=0;
+        this._glideId=null; this._drVel=null; this._drSpringVel=null; this._drFix=null; this._drFixAt=0;
         return this.setLatLng(to);
       }
       var now=(typeof performance!=='undefined'&&performance.now)?performance.now():Date.now();
       if(onStep) this._glideCb=onStep;
-      /* duplicate target (poll re-render of the same fix): keep
-         rolling, do not restart anything */
       if(this._drFix && distM(this._drFix,to) < 0.5) return this;
       if(this._drFix && this._drFixAt){
         var dtFix = now - this._drFixAt;
         var dFix = distM(this._drFix,to);
-        if(dtFix >= 400 && dtFix <= 20000 && dFix >= 2){
-          var iv = { lat:(to.lat-this._drFix.lat)/dtFix, lng:(to.lng-this._drFix.lng)/dtFix };
+        if(dtFix >= 250 && dtFix <= 30000){
           var spd = dFix/(dtFix/1000); /* m/s */
           if(spd <= 45){ /* ignore GPS teleports */
-            this._drVel = this._drVel
-              ? { lat:this._drVel.lat*0.45+iv.lat*0.55, lng:this._drVel.lng*0.45+iv.lng*0.55 }
-              : iv;
+            var iv = { lat:(to.lat-this._drFix.lat)/dtFix, lng:(to.lng-this._drFix.lng)/dtFix };
+            if(spd < 0.7){
+              var decay = Math.exp(-dtFix/700);
+              this._drVel = this._drVel
+                ? { lat:this._drVel.lat*decay, lng:this._drVel.lng*decay } : iv;
+            } else {
+              var w = Math.max(0.35, Math.min(0.75, dtFix/(dtFix+1200)));
+              this._drVel = this._drVel
+                ? { lat:this._drVel.lat*(1-w)+iv.lat*w, lng:this._drVel.lng*(1-w)+iv.lng*w }
+                : iv;
+            }
           }
-        } else if(dFix < 2 && this._drVel){
-          this._drVel = { lat:this._drVel.lat*0.4, lng:this._drVel.lng*0.4 };
         }
       }
       this._drFix = { lat:to.lat, lng:to.lng }; this._drFixAt = now;
       this._glideTo = to;
+      if(!this._drSpringVel) this._drSpringVel = this._drVel
+        ? { lat:this._drVel.lat, lng:this._drVel.lng } : { lat:0, lng:0 };
       var self=this;
       if(this._glideId==null){
         var lastT = now;
@@ -503,24 +508,44 @@
           self._glideId=null;
           var dt = Math.min(100, Math.max(1, t-lastT)); lastT=t;
           var cur = self.latlng; if(!cur || !self._drFix) return;
-          var age = t - self._drFixAt;
-          /* predicted position: last fix + velocity extrapolated
-             with exponential decay (tau 5.5 s, so at most ~5.5 s
-             worth of travel past the fix — no runaway if the
-             van actually stopped or the link died) */
-          var ext = self._drVel ? Math.min(15000, 6000*(1-Math.exp(-Math.max(0,age)/6000)) + 0.3*Math.max(0,age-6000)) : 0;
+          var age = Math.max(0, t - self._drFixAt);
+          /* Extrapolated target: integral of velocity decaying
+             with tau 9 s. Derivative is full speed at the fix and
+             eases down only if fixes stop arriving — continuous,
+             bounded, never a sudden freeze or runaway. */
+          var decayF = Math.exp(-age/9000);
+          var ext = 9000*(1-decayF);
           var want = self._drVel
             ? { lat:self._drFix.lat+self._drVel.lat*ext, lng:self._drFix.lng+self._drVel.lng*ext }
             : self._drFix;
-          /* critically-damped ease toward predicted position:
-             continuous velocity, no freeze, no jump on new fix */
-          var k = 1-Math.exp(-dt/850);
-          var gp = { lat:cur.lat+(want.lat-cur.lat)*k, lng:cur.lng+(want.lng-cur.lng)*k };
-          self.setLatLng([gp.lat,gp.lng]);
-          if(self._glideCb) try{ self._glideCb(gp); }catch(e){}
-          var remaining = distM(gp,want);
-          var velMs = self._drVel ? Math.sqrt(Math.pow(self._drVel.lat*111320,2)+Math.pow(self._drVel.lng*111320*cosLat,2))*1000 : 0;
-          if(remaining > 0.25 || (velMs > 0.8 && age < 30000)){
+          var wantVel = self._drVel
+            ? { lat:self._drVel.lat*decayF, lng:self._drVel.lng*decayF }
+            : { lat:0, lng:0 };
+          /* Critically-damped spring (tau 420 ms) in substeps.
+             Feed-forward of target velocity keeps the van glued
+             to the predicted path without lag or overshoot. */
+          var gapM = distM(cur,want);
+          var tau = 420;
+          var pos = { lat:cur.lat, lng:cur.lng };
+          var vel = self._drSpringVel || { lat:0, lng:0 };
+          var steps = Math.max(1, Math.ceil(dt/16.7)), h = dt/steps;
+          for(var i=0;i<steps;i++){
+            var aLat = (want.lat-pos.lat)/(tau*tau) + 2*(wantVel.lat-vel.lat)/tau;
+            var aLng = (want.lng-pos.lng)/(tau*tau) + 2*(wantVel.lng-vel.lng)/tau;
+            vel = { lat:vel.lat+aLat*h, lng:vel.lng+aLng*h };
+            /* speed cap (higher only to catch up a long publish gap) */
+            var vMs = Math.sqrt(Math.pow(vel.lat*111320,2)+Math.pow(vel.lng*111320*cosLat,2))*1000;
+            var capMs = Math.max(50, Math.min(90, gapM*0.9));
+            if(vMs > capMs){ var s = capMs/vMs; vel.lat*=s; vel.lng*=s; }
+            pos = { lat:pos.lat+vel.lat*h, lng:pos.lng+vel.lng*h };
+          }
+          self._drSpringVel = vel;
+          self.setLatLng([pos.lat,pos.lng]);
+          if(self._glideCb) try{ self._glideCb(pos); }catch(e){}
+          var remaining = distM(pos,want);
+          var springMs = Math.sqrt(Math.pow(vel.lat*111320,2)+Math.pow(vel.lng*111320*cosLat,2))*1000;
+          if(remaining > 0.2 || springMs > 0.25 || (age < 30000 && self._drVel &&
+             Math.sqrt(Math.pow(wantVel.lat*111320,2)+Math.pow(wantVel.lng*111320*cosLat,2))*1000 > 0.8)){
             self._glideId=requestAnimationFrame(step);
           }
         };
@@ -939,6 +964,33 @@
      each phone's own movement (old app versions). */
   var mapCtls = null, followId = null, followPaused = false, fleetFitted = false;
   var personHeading = {}, personLastPos = {};
+  /* Smooth speed per driver: poll values jump between GPS fixes,
+     so the shown number rolls toward the latest target with a
+     time-based ease + accel cap, updated between polls. */
+  var personSpeed = {}; /* id -> {shown, target, lastT} */
+  function smoothSpeedFor(p){
+    if(typeof p.speedKmh !== 'number') return null;
+    var st = personSpeed[p.id];
+    if(!st){ st = personSpeed[p.id] = { shown: Math.max(0,p.speedKmh), target: Math.max(0,p.speedKmh), lastT: Date.now() }; }
+    st.target = Math.max(0, p.speedKmh);
+    return Math.round(st.shown);
+  }
+  setInterval(function(){
+    var nowMs = Date.now(), any = false;
+    Object.keys(personSpeed).forEach(function(id){
+      var st = personSpeed[id];
+      var dt = Math.min(500, Math.max(1, nowMs-st.lastT)); st.lastT = nowMs;
+      if(st.shown === st.target) return;
+      any = true;
+      var want = st.shown + (st.target-st.shown)*(1-Math.exp(-dt/450));
+      var maxStep = (st.target > st.shown ? 45 : 55) * dt/1000;
+      st.shown += Math.max(-maxStep, Math.min(maxStep, want-st.shown));
+      if(Math.abs(st.target-st.shown) < 0.4) st.shown = st.target;
+      document.querySelectorAll('[data-hk-speed]').forEach(function(el){
+        if(el.getAttribute('data-hk-speed') === id) el.textContent = Math.round(st.shown) + ' km/h';
+      });
+    });
+  }, 200);
   function distM2(a, b){
     var R = 6371000, rad = Math.PI / 180;
     var dLat = (b.lat - a.lat) * rad, dLng = (b.lng - a.lng) * rad;
@@ -1739,8 +1791,7 @@
         }
         applyMarkerFacing(p.id);
         mk.bindPopup('<strong>' + escapeHtml(p.name || p.id) + '</strong>' +
-          (p.carNumber ? '<br>🚐 ' + escapeHtml(p.carNumber) : '') +
-          (typeof p.speedKmh === 'number' ? '<br>' + Math.round(p.speedKmh) + ' km/h' : '') +
+          (typeof p.speedKmh === 'number' ? '<br>' + smoothSpeedFor(p) + ' km/h' : '') +
           '<br>' + escapeHtml(st.text));
       }
     });
@@ -1755,8 +1806,10 @@
     } else if(map && followId && !followPaused){
       var fp = null;
       lastPeople.forEach(function(p){ if(p.id === followId) fp = p; });
-      if(fp && typeof fp.lat === 'number' && typeof fp.lng === 'number')
-        map.hkEaseCamera({ lat: fp.lat, lng: fp.lng, duration: 2000 });
+      if(fp && typeof fp.lat === 'number' && typeof fp.lng === 'number'){
+        var fmk = markers[followId], fpos = (fmk && fmk.getLatLng) ? fmk.getLatLng() : fp;
+        map.hkEaseCamera({ lat: fpos.lat, lng: fpos.lng, duration: 1600, linear: true });
+      }
     }
     renderAlerts(lastPeople);
     elCount.textContent = PT('connectedNow', { n: connected });
@@ -1789,10 +1842,9 @@
       var nm = document.createElement('div'); nm.className = 'nm'; nm.textContent = p.name || p.id;
       var meta = document.createElement('div'); meta.className = 'meta';
       var fbAvg = feedbackAvg(p);
-      meta.textContent = (p.role === 'salesman' ? PT('salesman') : PT('driver')) +
-        (p.carNumber ? ' · 🚐 ' + p.carNumber : '') +
-        (typeof p.speedKmh === 'number' && conn ? ' · ' + Math.round(p.speedKmh) + ' km/h' : '') +
-        (p.phone ? ' · ' + p.phone : '') +
+      meta.innerHTML = (p.role === 'salesman' ? PT('salesman') : PT('driver')) +
+        (typeof p.speedKmh === 'number' && conn ? ' · <span data-hk-speed="' + escapeHtml(p.id) + '">' + smoothSpeedFor(p) + ' km/h</span>' : '') +
+        (p.phone ? ' · ' + escapeHtml(p.phone) : '') +
         (typeof p.battery === 'number' ? ' · 🔋 ' + p.battery + '%' : '') +
         (fbAvg ? ' · ' + faceText(fbAvg.avg) + ' ' + fbAvg.avg.toFixed(1) + ' (' + fbAvg.count + ')' : '');
       mid.appendChild(nm); mid.appendChild(meta);
