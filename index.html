@@ -161,7 +161,7 @@
 </div>
 
 <script src="maplibre-gl.js"></script>
-<script src="hk-traffic.js?v=55"></script>
+<script src="hk-traffic.js?v=56"></script>
 <script>
   /* v2.0 MAP ENGINE (viewer + panel): MapLibre GL bundled locally
      (no CDN), the same engine + look as the driver app since v1.8.
@@ -1674,7 +1674,7 @@
       });
       mapCtls.setLiveOn(followTruck);
     }
-    if(window.HKTraffic) window.__hkTrafficHandle = HKTraffic.attach(map, el.map);
+    if(window.HKTraffic) window.__hkTrafficHandle = HKTraffic.attach(map, el.map, { getLive: function(){ return lastTruckPos ? { lat:lastTruckPos.lat, lng:lastTruckPos.lng, heading:truckHeading, speed:(lastNode&&lastNode.speedKmh) } : null; } });
     var hkResumeTimer = null;
     map.hkOnGesture = function(evName){
       /* ANY hand drag/pinch/rotate/pitch: follow OFF until the

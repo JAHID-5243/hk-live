@@ -142,6 +142,18 @@
       heading: normalizeHeading(heading) };
   }
 
+  function liveView(map, opts) {
+    var v = baseView(map);
+    try {
+      var live = (opts && typeof opts.getLive === 'function') ? opts.getLive() : null;
+      if (live && isFinite(live.lat) && isFinite(live.lng)) {
+        v.lat = Number(live.lat); v.lng = Number(live.lng);
+        if (isFinite(live.heading)) v.heading = normalizeHeading(live.heading);
+        v.speed = live.speed; v.van = live.van;
+      }
+    } catch (e) {}
+    return v;
+  }
   var TRAFFIC_ZOOM = 16; /* street level: traffic lines visible */
   function createGoogleMap(maps, overlay, view) {
     var options = {
@@ -391,7 +403,8 @@
   /* Attach a Traffic toggle to an existing MapLibre-backed HK map.
      The existing map keeps running underneath, so live markers,
      follow-camera, chat and polling are untouched. */
-  function attach(map, container) {
+  function attach(map, container, opts) {
+    opts = opts || {};
     if (!map || !container || container.querySelector('.hk-traffic-btn')) return null;
     injectCss();
     if (getComputedStyle(container).position === 'static') {
@@ -450,7 +463,7 @@
     var zoomGuardUntil = 0;
     function centerOnDot(zoomStreet) {
       if (!visible || !googleState) return;
-      var view = baseView(map);
+      var view = liveView(map, opts);
       try {
         googleState.map.setCenter({ lat: view.lat, lng: view.lng });
         if (zoomStreet) {
@@ -473,10 +486,10 @@
     }
     function dotTick() {
       if (!visible || !googleState) return;
-      var view = baseView(map);
-      if (dot) { dot.setPosition({ lat: view.lat, lng: view.lng }); dot.setHeading(view.heading); dot.setVan(vanFromDom()); }
+      var view = liveView(map, opts);
+      if (dot) { dot.setPosition({ lat: view.lat, lng: view.lng }); dot.setHeading(view.heading); dot.setVan(view.van || vanFromDom()); }
       if (speedPill) { var sp = container.querySelector('#speedPill');
-        if (sp) speedPill.set(parseFloat(sp.textContent)); }
+        speedPill.set(isFinite(view.speed) ? Number(view.speed) : (sp ? parseFloat(sp.textContent) : 0)); }
       if (follow && !gesture.touching) {
         try {
           googleState.map.setCenter({ lat: view.lat, lng: view.lng });
@@ -542,9 +555,9 @@
       button.textContent = '🚦 Loading…';
       loadGoogle().then(function (maps) {
         if (!googleState) {
-          var v0 = baseView(map);
+          var v0 = liveView(map, opts);
           googleState = createGoogleMap(maps, overlay, v0);
-          dot = makeVan(maps, googleState.map, v0, v0.heading); dot.setVan(vanFromDom());
+          dot = makeVan(maps, googleState.map, v0, v0.heading); dot.setVan(v0.van || vanFromDom());
           speedPill = makeSpeedPill(container);
           searchEl = makeSearch(container, function (lat, lng) {
             setFollow(false);
@@ -559,7 +572,7 @@
             if (visible && Date.now() > zoomGuardUntil) setFollow(false);
           });
         }
-        if (!dotTimer) dotTimer = setInterval(dotTick, 1000);
+        if (!dotTimer) dotTimer = setInterval(dotTick, 700);
         button.disabled = false;
         setVisible(true);
       }).catch(function () {
