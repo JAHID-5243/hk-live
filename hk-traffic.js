@@ -29,7 +29,7 @@
       '.hk-traffic-open .hk-marker,.hk-traffic-open .maplibregl-marker,.hk-traffic-open .maplibregl-popup,.hk-traffic-open .hk-map-ctls,.hk-traffic-open .maplibregl-ctrl,.hk-traffic-open .map-search,.hk-traffic-open #speedPill{display:none!important}',
       '.hk-traffic-recenter{position:absolute;right:12px;bottom:44px;z-index:50;display:none;width:44px;height:44px;border:none;border-radius:50%;background:#fff;color:#1a73e8;font-size:22px;box-shadow:0 2px 10px rgba(0,0,0,.35);cursor:pointer}',
       '.hk-traffic-recenter.hk-show{display:block}',
-      '.hk-traffic-fs{position:absolute;right:12px;top:56px;z-index:60;display:none;width:44px;height:44px;border:none;border-radius:50%;background:#fff;color:#173a35;font-size:20px;box-shadow:0 2px 10px rgba(0,0,0,.35);cursor:pointer}',
+      '.hk-traffic-fs{position:absolute;right:12px;top:118px;z-index:999;display:none;width:44px;height:44px;border:none;border-radius:50%;background:#fff;color:#173a35;font-size:20px;box-shadow:0 2px 10px rgba(0,0,0,.35);cursor:pointer}',
       '.hk-traffic-fs.hk-show{display:block}',
       '.hk-full{position:fixed!important;inset:0!important;z-index:9999!important;width:100%!important;height:100%!important;background:#fff}',
       '.hk-traffic-overlay.hk-show{display:block}',
@@ -359,13 +359,13 @@
       pointers[id] = { x: x, y: y };
       if (count() === 1) { startX = x; startY = y; tapAt = Date.now(); tapMoved = false; tapMulti = false; }
       state.touching = true;
-      if (count() > 1) { tapMulti = true; onManual(); }
+      if (count() > 1) { tapMulti = true; /* pinch zoom: follow stays, van centred */ }
     }
     function move(x, y, id) {
       if (!pointers[id]) return;
       pointers[id] = { x: x, y: y };
       if (Math.hypot(x - startX, y - startY) > 14) tapMoved = true;
-      if (count() > 1 || Math.hypot(x - startX, y - startY) > 8) onManual();
+      if (count() === 1 && Math.hypot(x - startX, y - startY) > 8) onManual(); /* drag only; pinch keeps follow */
     }
     function up(id, x, y, cancelled) {
       var wasSingle = count() === 1 && !!pointers[id];
@@ -466,13 +466,15 @@
     var fsBtn = document.createElement('button');
     fsBtn.type='button'; fsBtn.className='hk-traffic-fs'; fsBtn.textContent='⛶';
     fsBtn.title='Full screen'; fsBtn.setAttribute('aria-label','Full screen');
+    fsBtn.classList.add('hk-show'); /* customer/panel: always visible */
     container.appendChild(fsBtn);
     fsBtn.addEventListener('click', function(){
       var full = container.classList.toggle('hk-full');
       try{ if(full && container.requestFullscreen) container.requestFullscreen().catch(function(){}); else if(!full && document.fullscreenElement) document.exitFullscreen(); }catch(e){}
+      setFollow(true); /* fullscreen = follow van, map moves behind */
       setTimeout(function(){ try{ if(googleState) window.google.maps.event.trigger(googleState.map,'resize'); }catch(e){} centerOnDot(false); },80);
     });
-    document.addEventListener('fullscreenchange', function(){ if(!document.fullscreenElement) container.classList.remove('hk-full'); setTimeout(function(){ try{ if(googleState) window.google.maps.event.trigger(googleState.map,'resize'); }catch(e){} },80); });
+    document.addEventListener('fullscreenchange', function(){ if(!document.fullscreenElement) container.classList.remove('hk-full'); setFollow(true); setTimeout(function(){ try{ if(googleState) window.google.maps.event.trigger(googleState.map,'resize'); }catch(e){} centerOnDot(false); },80); });
     function setFollow(on) {
       follow = on;
       if (!on) googleMovedByUser = true;
@@ -559,7 +561,7 @@
       button.setAttribute('aria-label', button.title);
       button.setAttribute('aria-pressed', on ? 'true' : 'false');
       recenterBtn.classList.toggle('hk-show', on && !follow);
-      fsBtn.classList.toggle('hk-show', on);
+      fsBtn.classList.add('hk-show');
       if (speedPill) speedPill.el.style.display = on ? '' : 'none';
       if (searchEl) searchEl.style.display = on ? '' : 'none';
       if (on) setFollow(true); /* opening Traffic = explicit live view */
@@ -803,7 +805,7 @@
       });
       maps.event.addListener(state.map, 'dragstart', function () { if (follow2) setFollow2(false); });
       /* zoom never set programmatically => any zoom change = hand */
-      maps.event.addListener(state.map, 'zoom_changed', function () { if (follow2 && Date.now() > zoomGuard2Until) setFollow2(false); });
+      /* zoom_changed also fires on fullscreen resize: never kill follow (van would drive off). Drag/pinch-drag handled by watchManual/dragstart. */
       window.addEventListener('message', function (event) {
         if (event.source !== window.parent) return;
         var data = event && event.data;
