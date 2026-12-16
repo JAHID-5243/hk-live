@@ -9,7 +9,7 @@
 (function () {
   'use strict';
 
-  var GOOGLE_MAPS_KEY = 'AIzaSyCA8k0jVmuoHN2sPTUbYmIpsW0FUW-dya0';
+  var GOOGLE_MAPS_KEY = '__HK_GOOGLE_MAPS_KEY__';
   var loadPromise = null;
   var authFailed = false;
   var previousAuthFailure = window.gm_authFailure;
@@ -26,14 +26,20 @@
       '.hk-traffic-btn.hk-on{background:#1a73e8;color:#fff}',
       '.hk-traffic-btn:disabled{opacity:.65;cursor:wait}',
       '.hk-traffic-overlay{position:absolute;inset:0;z-index:4;display:none;background:#e8e4e6;touch-action:none;overscroll-behavior:none}',
-      '.hk-traffic-recenter{position:absolute;right:12px;bottom:44px;z-index:8;display:none;width:48px;height:48px;border:none;border-radius:50%;background:#1a73e8;color:#fff;font-size:22px;box-shadow:0 2px 10px rgba(0,0,0,.35);cursor:pointer}',
+      '.hk-traffic-recenter{position:absolute;right:12px;bottom:44px;z-index:8;display:none;width:48px;height:48px;border:none;border-radius:50%;background:#fff;color:#1a73e8;font-size:22px;box-shadow:0 2px 10px rgba(0,0,0,.35);cursor:pointer}',
       '.hk-traffic-recenter.hk-show{display:block}',
       '.hk-traffic-overlay.hk-show{display:block}',
       '.hk-traffic-msg{position:absolute;left:12px;right:12px;bottom:12px;z-index:7;',
       'display:none;background:#fff;color:#7a1f1f;border:1px solid #e3b3b3;',
       'border-radius:12px;padding:11px 13px;font:700 14px/1.4 system-ui,sans-serif;',
       'box-shadow:0 2px 10px rgba(0,0,0,.3)}',
-      '.hk-traffic-msg.hk-show{display:block}'
+      '.hk-traffic-msg.hk-show{display:block}',
+      '.hk-pin-card{position:absolute;left:12px;right:12px;bottom:12px;z-index:9;display:none;background:#fff;border-radius:14px;padding:12px;box-shadow:0 2px 14px rgba(0,0,0,.4);font:600 14px system-ui,sans-serif;color:#173a35}',
+      '.hk-pin-card.hk-show{display:block}',
+      '.hk-pin-card input{width:100%;box-sizing:border-box;padding:10px;border:1px solid #bbb;border-radius:9px;font-size:16px;margin:8px 0}',
+      '.hk-pin-card .hk-pin-row{display:flex;gap:8px}',
+      '.hk-pin-card button{flex:1;min-height:48px;border:none;border-radius:10px;font-weight:800;font-size:15px;cursor:pointer}',
+      '.hk-pin-save{background:#0b5fa5;color:#fff}.hk-pin-del{background:#1a73e8;color:#fff}.hk-pin-cancel{background:#eee;color:#333}'
     ].join('');
     document.head.appendChild(style);
   }
@@ -182,7 +188,7 @@
      so it fires before Google handles the gesture. Sync pauses the
      instant a finger lands (no fighting the drag) and latches OFF
      once the hand actually moves/pinches, until explicit recenter. */
-  function watchManual(el, state, onManual) {
+  function watchManual(el, state, onManual, onTap) {
     var startX = 0, startY = 0, pointers = {};
     var tapAt = 0, tapMoved = false, tapMulti = false;
     function count() { return Object.keys(pointers).length; }
@@ -206,6 +212,8 @@
         /* Short single-finger tap only: drag/pinch/long-press no pin. */
         if (wasSingle && !tapMulti && !tapMoved && Date.now() - tapAt <= 550) {
           state.lastTapAt = Date.now();
+          state.lastTapX = startX; state.lastTapY = startY;
+          if (onTap) onTap(startX, startY);
         }
       }
     }
@@ -397,6 +405,7 @@
      itself is only loaded after the driver taps Traffic, so Google
      is still lazy. Its https origin satisfies the key restriction. */
   function standalone(container, view) {
+    if (container.__hkStandalone) return container.__hkStandalone;
     injectCss();
     container.classList.add('hk-traffic-overlay', 'hk-show');
     var message = document.createElement('div');
@@ -404,7 +413,7 @@
     message.setAttribute('role', 'status');
     container.parentNode.appendChild(message);
 
-    return loadGoogle().then(function (maps) {
+    container.__hkStandalone = loadGoogle().then(function (maps) {
       var state = createGoogleMap(maps, container, {
         lat: Number(view && view.lat) || 25.27,
         lng: Number(view && view.lng) || 55.35,
@@ -448,13 +457,80 @@
         setFollow2(true);
         centerOnDot2(null);
       });
-      watchManual(container, gesture2, function () { if (follow2) setFollow2(false); });
+      /* ONE blue dot only (dot2 above). Pin is a separate RED
+         marker shown HERE in the Google map with its own
+         Save / Add-delivery card — tapping never leaves this
+         map or returns to the old location. */
+      var pinMarker = null, pinPos = null, pinClickAt = 0;
+      var pinCard = document.createElement('div');
+      pinCard.className = 'hk-pin-card';
+      pinCard.innerHTML = '<div style="font-weight:800">📌 New pin</div>' +
+        '<input type="text" placeholder="Pin name (optional)" />' +
+        '<div class="hk-pin-row">' +
+        '<button type="button" class="hk-pin-save">💾 Save pin</button>' +
+        '<button type="button" class="hk-pin-del">➕ Add delivery</button>' +
+        '<button type="button" class="hk-pin-cancel">✕</button></div>' +
+        '<div class="hk-pin-done" style="display:none;color:#0b5fa5;font-weight:800;margin-top:8px"></div>';
+      container.parentNode.appendChild(pinCard);
+      var pinInput = pinCard.querySelector('input');
+      var pinDone = pinCard.querySelector('.hk-pin-done');
+      function showPin(lat, lng) {
+        pinPos = { lat: lat, lng: lng };
+        if (!pinMarker) {
+          pinMarker = new maps.Marker({ map: state.map, position: pinPos,
+            zIndex: 1000, title: 'New pin' });
+        } else { pinMarker.setPosition(pinPos); pinMarker.setMap(state.map); }
+        pinDone.style.display = 'none';
+        pinCard.classList.add('hk-show');
+        /* exact tap point stays visible; camera does not move */
+        try { window.parent.postMessage({ type: 'hk-traffic-pin',
+          lat: lat, lng: lng }, '*'); } catch (e) {}
+      }
+      function sendPin(kind) {
+        if (!pinPos) return;
+        try { window.parent.postMessage({ type: kind,
+          lat: pinPos.lat, lng: pinPos.lng,
+          name: pinInput.value.trim() }, '*'); } catch (e) {}
+        pinDone.textContent = kind === 'hk-traffic-pin-delivery'
+          ? '✓ Added to delivery' : '✓ Pin saved';
+        pinDone.style.display = 'block';
+      }
+      pinCard.querySelector('.hk-pin-save').addEventListener('click', function () { sendPin('hk-traffic-pin-save'); });
+      pinCard.querySelector('.hk-pin-del').addEventListener('click', function () { sendPin('hk-traffic-pin-delivery'); });
+      pinCard.querySelector('.hk-pin-cancel').addEventListener('click', function () {
+        pinCard.classList.remove('hk-show');
+        if (pinMarker) pinMarker.setMap(null);
+        pinPos = null;
+      });
+      /* projection fallback if Google click does not fire */
+      var projOverlay = null;
+      try {
+        projOverlay = new maps.OverlayView();
+        projOverlay.onAdd = function () {};
+        projOverlay.draw = function () {};
+        projOverlay.setMap(state.map);
+      } catch (e) { projOverlay = null; }
+      watchManual(container, gesture2, function () { if (follow2) setFollow2(false); },
+        function (x, y) {
+          var tapAt = Date.now();
+          setTimeout(function () {
+            if (pinClickAt >= tapAt) return; /* Google click handled it */
+            try {
+              var proj = projOverlay && projOverlay.getProjection();
+              var rect = container.getBoundingClientRect();
+              if (!proj) return;
+              var ll = proj.fromContainerPixelToLatLng(
+                new maps.Point(x - rect.left, y - rect.top));
+              if (ll) showPin(ll.lat(), ll.lng());
+            } catch (e) {}
+          }, 350);
+        });
       maps.event.addListener(state.map, 'click', function (e) {
         if (!e || !e.latLng) return;
         if (!gesture2.lastTapAt || Date.now() - gesture2.lastTapAt > 700) return;
         gesture2.lastTapAt = 0;
-        try { window.parent.postMessage({ type: 'hk-traffic-pin',
-          lat: e.latLng.lat(), lng: e.latLng.lng() }, '*'); } catch (err) {}
+        pinClickAt = Date.now();
+        showPin(e.latLng.lat(), e.latLng.lng());
       });
       maps.event.addListener(state.map, 'dragstart', function () { if (follow2) setFollow2(false); });
       /* zoom never set programmatically => any zoom change = hand */
@@ -486,6 +562,7 @@
       message.classList.add('hk-show');
       return null;
     });
+    return container.__hkStandalone;
   }
 
   window.HKTraffic = { attach: attach, standalone: standalone };
