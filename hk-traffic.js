@@ -9,7 +9,7 @@
 (function () {
   'use strict';
 
-  var GOOGLE_MAPS_KEY ='AIzaSyCA8k0jVmuoHN2sPTUbYmIpsW0FUW-dya0';
+  var GOOGLE_MAPS_KEY = '__HK_GOOGLE_MAPS_KEY__';
   var loadPromise = null;
   var authFailed = false;
   var previousAuthFailure = window.gm_authFailure;
@@ -158,6 +158,26 @@
   }
 
 
+  /* Blue GPS dot: a real marker anchored to geography, so it
+     moves with the map when the hand drags/pinches — never glued
+     to screen centre. */
+  function makeDot(maps, gmap, pos) {
+    try {
+      return new maps.Marker({
+        map: gmap,
+        position: { lat: pos.lat, lng: pos.lng },
+        clickable: false,
+        zIndex: 999,
+        icon: {
+          path: (maps.SymbolPath && maps.SymbolPath.CIRCLE) || 0,
+          scale: 8,
+          fillColor: '#1a73e8', fillOpacity: 1,
+          strokeColor: '#ffffff', strokeWeight: 2.5
+        }
+      });
+    } catch (e) { return null; }
+  }
+
   /* Hand drag/pinch detector on the overlay itself, capture phase,
      so it fires before Google handles the gesture. Sync pauses the
      instant a finger lands (no fighting the drag) and latches OFF
@@ -244,11 +264,13 @@
 
     var visible = false;
     var googleState = null;
-    var manual = false; /* hand moved Google map: sync OFF until recenter */
+    /* Free-map behaviour: Google map owns its camera. NO repeated
+       sync from the base map ever. Follow ON only pans to the dot;
+       any hand gesture turns follow OFF permanently until ◎. */
+    var follow = true;
     var gesture = { touching: false };
-    var lastSyncAt = 0;
     var googleMovedByUser = false;
-    var syncQueued = false;
+    var dot = null, dotTimer = null;
     var recenterBtn = document.createElement('button');
     recenterBtn.type = 'button';
     recenterBtn.className = 'hk-traffic-recenter';
@@ -256,16 +278,42 @@
     recenterBtn.title = 'Back to live position';
     recenterBtn.setAttribute('aria-label', 'Back to live position');
     container.appendChild(recenterBtn);
-    function setManual(on) {
-      manual = on;
-      if (on) googleMovedByUser = true;
-      recenterBtn.classList.toggle('hk-show', on && visible);
+    function setFollow(on) {
+      follow = on;
+      if (!on) googleMovedByUser = true;
+      recenterBtn.classList.toggle('hk-show', !on && visible);
     }
     recenterBtn.addEventListener('click', function () {
-      setManual(false);
-      syncFromBase(true);
+      setFollow(true);
+      centerOnDot();
     });
-    watchManual(overlay, gesture, function () { setManual(true); });
+    watchManual(overlay, gesture, function () { setFollow(false); });
+    /* Camera moves ONLY here: explicit open / ◎ recenter, or
+       follow-pan to the dot. Zoom is never touched after open. */
+    function centerOnDot() {
+      if (!visible || !googleState) return;
+      var view = baseView(map);
+      try {
+        googleState.map.setCenter({ lat: view.lat, lng: view.lng });
+        if (typeof googleState.map.setHeading === 'function') {
+          googleState.map.setHeading(view.heading);
+        }
+      } catch (e) {}
+    }
+    function dotTick() {
+      if (!visible || !googleState) return;
+      var view = baseView(map);
+      if (dot) { try { dot.setPosition({ lat: view.lat, lng: view.lng }); } catch (e) {} }
+      if (follow && !gesture.touching) {
+        try {
+          googleState.map.setCenter({ lat: view.lat, lng: view.lng });
+          if (typeof googleState.map.setHeading === 'function') {
+            googleState.map.setHeading(view.heading);
+          }
+        } catch (e) {}
+      }
+      /* follow OFF: camera untouched forever, dot still updates */
+    }
 
     function showMessage(text) {
       message.textContent = text;
@@ -281,49 +329,17 @@
       button.title = on ? 'Back to the live delivery map' : 'Show Google live traffic';
       button.setAttribute('aria-label', button.title);
       button.setAttribute('aria-pressed', on ? 'true' : 'false');
-      recenterBtn.classList.toggle('hk-show', on && manual);
-      if (on) setManual(false); /* opening Traffic = explicit live view */
+      recenterBtn.classList.toggle('hk-show', on && !follow);
+      if (on) setFollow(true); /* opening Traffic = explicit live view */
       if (on && googleState) {
         /* The overlay was display:none; let Google measure it again. */
         setTimeout(function () {
           try {
             window.google.maps.event.trigger(googleState.map, 'resize');
-            syncFromBase(true);
+            centerOnDot();
           } catch (e) {}
         }, 30);
       }
-    }
-
-    function syncFromBase(force) {
-      if (!visible || !googleState) return;
-      if (force) setManual(false);
-      if (manual || gesture.touching) return; /* never fight the hand */
-      lastSyncAt = Date.now();
-      var view = baseView(map);
-      googleState._hkSyncing = true;
-      try {
-        googleState.map.setCenter({ lat: view.lat, lng: view.lng });
-        if (googleState.map.getZoom() !== view.zoom) googleState.map.setZoom(view.zoom);
-        if (typeof googleState.map.setHeading === 'function') {
-          googleState.map.setHeading(view.heading);
-        }
-      } catch (e) {}
-      setTimeout(function(){ if(googleState) googleState._hkSyncing = false; }, 400);
-    }
-
-    function queueSync() {
-      if (!visible || syncQueued) return;
-      syncQueued = true;
-      requestAnimationFrame(function () {
-        syncQueued = false;
-        syncFromBase(false);
-      });
-    }
-
-    if (map.gl && typeof map.gl.on === 'function') {
-      map.gl.on('move', queueSync);
-      map.gl.on('zoom', queueSync);
-      map.gl.on('rotate', queueSync);
     }
 
     document.addEventListener('hk-google-auth-failure', function () {
@@ -350,16 +366,17 @@
       button.textContent = '🚦 Loading…';
       loadGoogle().then(function (maps) {
         if (!googleState) {
-          googleState = createGoogleMap(maps, overlay, baseView(map));
-          maps.event.addListener(googleState.map, 'dragstart', function () { setManual(true); });
-          maps.event.addListener(googleState.map, 'dblclick', function () { setManual(true); });
-          ['zoom_changed','heading_changed'].forEach(function(ev){
-            maps.event.addListener(googleState.map, ev, function(){
-              if(visible && googleState._hkSyncing !== true &&
-                 Date.now() - lastSyncAt > 450) setManual(true);
-            });
+          var v0 = baseView(map);
+          googleState = createGoogleMap(maps, overlay, v0);
+          dot = makeDot(maps, googleState.map, v0);
+          maps.event.addListener(googleState.map, 'dragstart', function () { setFollow(false); });
+          /* zoom is never set programmatically after open, so any
+             zoom change is the hand (+/- buttons, pinch, dblclick) */
+          maps.event.addListener(googleState.map, 'zoom_changed', function () {
+            if (visible) setFollow(false);
           });
         }
+        if (!dotTimer) dotTimer = setInterval(dotTick, 1000);
         button.disabled = false;
         setVisible(true);
       }).catch(function () {
@@ -372,7 +389,7 @@
     return {
       button: button,
       isVisible: function () { return visible; },
-      sync: function () { syncFromBase(true); }
+      sync: function () { setFollow(true); centerOnDot(); }
     };
   }
 
@@ -394,10 +411,18 @@
         zoom: clampZoom(view && view.zoom),
         heading: normalizeHeading(view && view.heading)
       });
-      /* The driver app keeps this iframe alive between opens (one
-         Google load) and sends the current delivery-map view here. */
-      var manual2 = false, syncing2 = false, lastSync2 = 0;
+      /* Free-map behaviour, like the free map: this Google map
+         owns its camera. Parent sends GPS position only — never
+         camera view. Follow ON pans to the dot + heading; ANY
+         hand drag/pinch/zoom turns follow OFF permanently until
+         the ◎ button. Zoom is never set after initial centre. */
+      var follow2 = true;
       var gesture2 = { touching: false };
+      var lastPos = {
+        lat: Number(view && view.lat) || 25.27,
+        lng: Number(view && view.lng) || 55.35
+      };
+      var dot2 = makeDot(maps, state.map, lastPos);
       var recenter2 = document.createElement('button');
       recenter2.type = 'button';
       recenter2.className = 'hk-traffic-recenter';
@@ -405,14 +430,25 @@
       recenter2.title = 'Back to live position';
       recenter2.setAttribute('aria-label', 'Back to live position');
       container.parentNode.appendChild(recenter2);
-      function setManual2(on) {
-        manual2 = on;
-        recenter2.classList.toggle('hk-show', on);
+      function setFollow2(on) {
+        follow2 = on;
+        recenter2.classList.toggle('hk-show', !on);
         try { window.parent.postMessage(
-          { type: on ? 'hk-traffic-manual' : 'hk-traffic-live' }, '*'); } catch (e) {}
+          { type: on ? 'hk-traffic-live' : 'hk-traffic-manual' }, '*'); } catch (e) {}
       }
-      recenter2.addEventListener('click', function () { setManual2(false); });
-      watchManual(container, gesture2, function () { if (!manual2) setManual2(true); });
+      function centerOnDot2(heading) {
+        try {
+          state.map.setCenter({ lat: lastPos.lat, lng: lastPos.lng });
+          if (heading != null && typeof state.map.setHeading === 'function') {
+            state.map.setHeading(normalizeHeading(heading));
+          }
+        } catch (e) {}
+      }
+      recenter2.addEventListener('click', function () {
+        setFollow2(true);
+        centerOnDot2(null);
+      });
+      watchManual(container, gesture2, function () { if (follow2) setFollow2(false); });
       maps.event.addListener(state.map, 'click', function (e) {
         if (!e || !e.latLng) return;
         if (!gesture2.lastTapAt || Date.now() - gesture2.lastTapAt > 700) return;
@@ -420,32 +456,29 @@
         try { window.parent.postMessage({ type: 'hk-traffic-pin',
           lat: e.latLng.lat(), lng: e.latLng.lng() }, '*'); } catch (err) {}
       });
-      maps.event.addListener(state.map, 'dragstart', function () { if (!manual2) setManual2(true); });
-      ['zoom_changed','heading_changed'].forEach(function(ev){
-        maps.event.addListener(state.map, ev, function(){
-          if(!syncing2 && Date.now() - lastSync2 > 450 && !manual2) setManual2(true);
-        });
-      });
+      maps.event.addListener(state.map, 'dragstart', function () { if (follow2) setFollow2(false); });
+      /* zoom never set programmatically => any zoom change = hand */
+      maps.event.addListener(state.map, 'zoom_changed', function () { if (follow2) setFollow2(false); });
       window.addEventListener('message', function (event) {
         if (event.source !== window.parent) return;
         var data = event && event.data;
-        if (!data || (data.type !== 'hk-traffic-view' &&
-                      data.type !== 'hk-traffic-recenter')) return;
-        if (data.type === 'hk-traffic-recenter') setManual2(false);
-        if (manual2 || gesture2.touching) return; /* hand wins, no snap-back */
-        lastSync2 = Date.now();
+        if (!data) return;
+        /* Old camera-sync messages are ignored completely. */
+        if (data.type === 'hk-traffic-view') return;
+        if (data.type !== 'hk-traffic-gps' &&
+            data.type !== 'hk-traffic-recenter') return;
         var lat = Number(data.lat), lng = Number(data.lng);
-        syncing2 = true;
-        try {
-          if (isFinite(lat) && isFinite(lng)) {
-            state.map.setCenter({ lat: lat, lng: lng });
-          }
-          if (data.zoom != null) state.map.setZoom(clampZoom(data.zoom));
-          if (data.heading != null && typeof state.map.setHeading === 'function') {
-            state.map.setHeading(normalizeHeading(data.heading));
-          }
-        } catch (e) {}
-        setTimeout(function(){ syncing2 = false; }, 400);
+        if (isFinite(lat) && isFinite(lng)) {
+          lastPos = { lat: lat, lng: lng };
+          if (dot2) { try { dot2.setPosition(lastPos); } catch (e) {} }
+        }
+        if (data.type === 'hk-traffic-recenter') {
+          setFollow2(true);
+          centerOnDot2(data.heading);
+          return;
+        }
+        /* GPS update: dot always moves; camera only in follow. */
+        if (follow2 && !gesture2.touching) centerOnDot2(data.heading);
       });
       return state;
     }).catch(function () {
