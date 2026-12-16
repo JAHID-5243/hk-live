@@ -14,7 +14,8 @@
      (driver app, customer viewer, GM panel) — MapLibre GL bundled
      locally, free OpenStreetMap tiles, big round controls on the
      right like the driver app: + / − / compass / blue live button. */
-  .hk-marker{position:absolute;left:0;top:0;will-change:transform;background:none;border:none;cursor:pointer;}
+  .hk-marker{position:absolute;left:0;top:0;will-change:transform;transition:none;background:none;border:none;cursor:pointer;}
+  .maplibregl-marker{transition:none !important;}
   .maplibregl-popup-content{border-radius:14px;padding:14px;font-family:inherit;font-size:1rem;}
   .maplibregl-popup-close-button{font-size:1.3rem;padding:2px 8px;}
   /* v3.0: 3D Hiace van marker (no badge circle, like Google Maps vehicle) */
@@ -181,7 +182,8 @@
       var self = this;
       this.handlers = { click: [], popupopen: [] };
       this.currentPopup = null;
-      this.hkOnGesture = null;  /* user drag/zoom/rotate/pitch */
+      this.hkOnGesture = null;
+      this.hkGestureActive = false; this.hkGestureUntil = 0; this.hkOnGestureEnd = null;  /* user drag/zoom/rotate/pitch */
       this.hkOnRotate = null;   /* bearing changed (compass + truck facing) */
       this.gl = new maplibregl.Map({
         container: id,
@@ -209,8 +211,24 @@
       });
       ['dragstart','zoomstart','rotatestart','pitchstart'].forEach(function(evName){
         self.gl.on(evName, function(e){
-          if(e && e.originalEvent && typeof self.hkOnGesture === 'function'){
-            try{ self.hkOnGesture(evName); }catch(err){}
+          if(e && e.originalEvent){
+            self.hkGestureActive = true;
+            self.hkGestureUntil = Date.now() + 4000;
+            try{ if(self.gl.stop) self.gl.stop(); }catch(err){}
+            if(typeof self.hkOnGesture === 'function'){
+              try{ self.hkOnGesture(evName); }catch(err){}
+            }
+          }
+        });
+      });
+      ['dragend','zoomend','rotateend','pitchend'].forEach(function(evName){
+        self.gl.on(evName, function(e){
+          if(e && e.originalEvent){
+            self.hkGestureActive = false;
+            self.hkGestureUntil = Date.now() + 2500;
+            if(typeof self.hkOnGestureEnd === 'function'){
+              try{ self.hkOnGestureEnd(evName); }catch(err){}
+            }
           }
         });
       });
@@ -264,6 +282,7 @@
       return this;
     };
     MapWrap.prototype.invalidateSize = function(){
+      if(this.hkGestureActive) return this;
       try{ this.gl.resize(); }catch(e){}
       return this;
     };
@@ -277,6 +296,7 @@
       return this;
     };
     MapWrap.prototype.hkEaseCamera = function(cam){
+      if(!cam.force && (this.hkGestureActive || Date.now() < this.hkGestureUntil)) return;
       try{
         this.gl.easeTo({
           center: [cam.lng, cam.lat],
@@ -1542,8 +1562,19 @@
       mapCtls.setLiveOn(followTruck);
     }
     if(window.HKTraffic) HKTraffic.attach(map, el.map);
-    map.hkOnGesture = function(){
-      if(followTruck){ followTruck = false; if(mapCtls) mapCtls.setLiveOn(false); }
+    var hkResumeTimer = null;
+    map.hkOnGesture = function(evName){
+      if(hkResumeTimer){ clearTimeout(hkResumeTimer); hkResumeTimer = null; }
+      if(evName === 'dragstart' && followTruck){ followTruck = false; if(mapCtls) mapCtls.setLiveOn(false); }
+    };
+    map.hkOnGestureEnd = function(evName){
+      if(evName === 'dragend' || !followTruck) return;
+      if(hkResumeTimer) clearTimeout(hkResumeTimer);
+      hkResumeTimer = setTimeout(function(){
+        hkResumeTimer = null;
+        if(followTruck && lastTruckPos)
+          map.hkEaseCamera({ lat: lastTruckPos.lat, lng: lastTruckPos.lng, duration: 600, linear: true });
+      }, 2600);
     };
     map.hkOnRotate = function(b){
       if(mapCtls) mapCtls.setBearing(b);
