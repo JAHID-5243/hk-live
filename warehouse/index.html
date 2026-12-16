@@ -202,7 +202,7 @@
 </div>
 
 <script src="maplibre-gl.js"></script>
-<script src="../hk-traffic.js?v=55"></script>
+<script src="../hk-traffic.js?v=56"></script>
 <script>
   /* v2.0 MAP ENGINE (viewer + panel): MapLibre GL bundled locally
      (no CDN), the same engine + look as the driver app since v1.8.
@@ -1408,7 +1408,7 @@
       });
       mapCtls.setLiveOn(true);
     }
-    if(window.HKTraffic) HKTraffic.attach(map, document.getElementById('fleetMap'));
+    if(window.HKTraffic) HKTraffic.attach(map, document.getElementById('fleetMap'), { getLive: function(){ var p=null; for(var i=0;i<lastPeople.length;i++){ if(followId && lastPeople[i].id===followId){p=lastPeople[i];break;} if(!p && lastPeople[i].delivering) p=lastPeople[i]; } return p ? {lat:p.lat,lng:p.lng,heading:personHeading[p.id],speed:p.speedKmh} : null; } });
     var hkResumeTimer = null;
     map.hkOnGesture = function(evName){
       /* ANY hand drag/pinch/rotate/pitch: follow OFF until the
