@@ -9,7 +9,7 @@
 (function () {
   'use strict';
 
-  var GOOGLE_MAPS_KEY ='AIzaSyCA8k0jVmuoHN2sPTUbYmIpsW0FUW-dya0';
+  var GOOGLE_MAPS_KEY = '__HK_GOOGLE_MAPS_KEY__';
   var loadPromise = null;
   var authFailed = false;
   var previousAuthFailure = window.gm_authFailure;
@@ -164,27 +164,37 @@
      once the hand actually moves/pinches, until explicit recenter. */
   function watchManual(el, state, onManual) {
     var startX = 0, startY = 0, pointers = {};
+    var tapAt = 0, tapMoved = false, tapMulti = false;
     function count() { return Object.keys(pointers).length; }
     function down(x, y, id) {
       pointers[id] = { x: x, y: y };
-      if (count() === 1) { startX = x; startY = y; }
+      if (count() === 1) { startX = x; startY = y; tapAt = Date.now(); tapMoved = false; tapMulti = false; }
       state.touching = true;
-      if (count() > 1) onManual();
+      if (count() > 1) { tapMulti = true; onManual(); }
     }
     function move(x, y, id) {
       if (!pointers[id]) return;
       pointers[id] = { x: x, y: y };
+      if (Math.hypot(x - startX, y - startY) > 14) tapMoved = true;
       if (count() > 1 || Math.hypot(x - startX, y - startY) > 8) onManual();
     }
     function up(id) {
+      var wasSingle = count() === 1 && !!pointers[id];
       delete pointers[id];
-      if (count() === 0) state.touching = false;
+      if (count() === 0) {
+        state.touching = false;
+        /* Short single-finger tap only: drag/pinch/long-press no pin. */
+        if (wasSingle && !tapMulti && !tapMoved && Date.now() - tapAt <= 550) {
+          state.lastTapAt = Date.now();
+        }
+      }
     }
     el.addEventListener('pointerdown', function (e) { down(e.clientX, e.clientY, e.pointerId); }, true);
     el.addEventListener('pointermove', function (e) { move(e.clientX, e.clientY, e.pointerId); }, true);
     ['pointerup','pointercancel'].forEach(function (ev) {
       el.addEventListener(ev, function (e) { up(e.pointerId); }, true);
     });
+    if (typeof window !== 'undefined' && window.PointerEvent) return;
     el.addEventListener('touchstart', function (e) {
       for (var i = 0; i < e.changedTouches.length; i++) {
         var t = e.changedTouches[i]; down(t.clientX, t.clientY, 't' + t.identifier);
@@ -403,6 +413,13 @@
       }
       recenter2.addEventListener('click', function () { setManual2(false); });
       watchManual(container, gesture2, function () { if (!manual2) setManual2(true); });
+      maps.event.addListener(state.map, 'click', function (e) {
+        if (!e || !e.latLng) return;
+        if (!gesture2.lastTapAt || Date.now() - gesture2.lastTapAt > 700) return;
+        gesture2.lastTapAt = 0;
+        try { window.parent.postMessage({ type: 'hk-traffic-pin',
+          lat: e.latLng.lat(), lng: e.latLng.lng() }, '*'); } catch (err) {}
+      });
       maps.event.addListener(state.map, 'dragstart', function () { if (!manual2) setManual2(true); });
       ['zoom_changed','heading_changed'].forEach(function(ev){
         maps.event.addListener(state.map, ev, function(){
