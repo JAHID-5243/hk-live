@@ -14,8 +14,6 @@
   var authFailed = false;
   var previousAuthFailure = window.gm_authFailure;
 
-  
-
   function injectCss() {
     if (document.getElementById('hk-traffic-css')) return;
     var style = document.createElement('style');
@@ -153,7 +151,7 @@
       gestureHandling: 'greedy',
       mapTypeControl: false,
       streetViewControl: false,
-      fullscreenControl: false,
+      fullscreenControl: true,
       zoomControl: true,
       clickableIcons: false,
       headingInteractionEnabled: true,
@@ -194,7 +192,7 @@
   }
   function makeVan(maps,gmap,pos,heading){
     var el=document.createElement('div');el.className='hk-gvan';
-    var rot=document.createElement('div');rot.className='hk-gvan-rot';el.appendChild(rot);
+    var rot=document.createElement('div');rot.className='hk-gvan-rot';rot.innerHTML=vanHtml({});el.appendChild(rot); /* van visible from first frame */
     var cur={lat:pos.lat,lng:pos.lng},target={lat:pos.lat,lng:pos.lng};
     var curH=normalizeHeading(heading||0),targetH=curH,vanSig='',raf=null,lastT=0;
     var overlay=new maps.OverlayView();
@@ -749,13 +747,13 @@
           lastPos = { lat: lat, lng: lng };
           if (dot2) { dot2.setPosition(lastPos); dot2.setHeading(data.heading); }
         }
+        if (data.van && dot2) dot2.setVan(data.van);
+        if (data.speedKmh != null) speedPill2.set(data.speedKmh);
         if (data.type === 'hk-traffic-recenter') {
           setFollow2(true);
           centerOnDot2(data.heading, true);
           return;
         }
-        if (data.van && dot2) dot2.setVan(data.van);
-        if (data.speedKmh != null) speedPill2.set(data.speedKmh);
         /* GPS update: van always moves; camera only in follow. */
         if (follow2 && !gesture2.touching) centerOnDot2(data.heading);
       });
