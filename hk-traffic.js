@@ -9,7 +9,7 @@
 (function () {
   'use strict';
 
-  var GOOGLE_MAPS_KEY = '__HK_GOOGLE_MAPS_KEY__';
+  var GOOGLE_MAPS_KEY ='AIzaSyCA8k0jVmuoHN2sPTUbYmIpsW0FUW-dya0';
   var loadPromise = null;
   var authFailed = false;
   var previousAuthFailure = window.gm_authFailure;
