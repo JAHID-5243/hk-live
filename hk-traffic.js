@@ -29,6 +29,9 @@
       '.hk-traffic-open .hk-marker,.hk-traffic-open .maplibregl-marker,.hk-traffic-open .maplibregl-popup,.hk-traffic-open .hk-map-ctls,.hk-traffic-open .maplibregl-ctrl,.hk-traffic-open .map-search,.hk-traffic-open #speedPill{display:none!important}',
       '.hk-traffic-recenter{position:absolute;right:12px;bottom:44px;z-index:50;display:none;width:44px;height:44px;border:none;border-radius:50%;background:#fff;color:#1a73e8;font-size:22px;box-shadow:0 2px 10px rgba(0,0,0,.35);cursor:pointer}',
       '.hk-traffic-recenter.hk-show{display:block}',
+      '.hk-traffic-fs{position:absolute;right:12px;top:56px;z-index:60;display:none;width:44px;height:44px;border:none;border-radius:50%;background:#fff;color:#173a35;font-size:20px;box-shadow:0 2px 10px rgba(0,0,0,.35);cursor:pointer}',
+      '.hk-traffic-fs.hk-show{display:block}',
+      '.hk-full{position:fixed!important;inset:0!important;z-index:9999!important;width:100%!important;height:100%!important;background:#fff}',
       '.hk-traffic-overlay.hk-show{display:block}',
       '.hk-traffic-msg{position:absolute;left:12px;right:12px;bottom:12px;z-index:55;',
       'display:none;background:#fff;color:#7a1f1f;border:1px solid #e3b3b3;z-index:55;',
@@ -382,6 +385,8 @@
     ['pointerup','pointercancel'].forEach(function (ev) {
       el.addEventListener(ev, function (e) { up(e.pointerId); }, true);
     });
+    window.addEventListener('pointerup',function(){pointers={};state.touching=false;},true);
+    window.addEventListener('pointercancel',function(){pointers={};state.touching=false;},true);
     if (typeof window !== 'undefined' && window.PointerEvent) return;
     el.addEventListener('touchstart', function (e) {
       for (var i = 0; i < e.changedTouches.length; i++) {
@@ -448,6 +453,16 @@
     recenterBtn.title = 'Back to live position';
     recenterBtn.setAttribute('aria-label', 'Back to live position');
     container.appendChild(recenterBtn);
+    var fsBtn = document.createElement('button');
+    fsBtn.type='button'; fsBtn.className='hk-traffic-fs'; fsBtn.textContent='⛶';
+    fsBtn.title='Full screen'; fsBtn.setAttribute('aria-label','Full screen');
+    container.appendChild(fsBtn);
+    fsBtn.addEventListener('click', function(){
+      var full = container.classList.toggle('hk-full');
+      try{ if(full && container.requestFullscreen) container.requestFullscreen().catch(function(){}); else if(!full && document.fullscreenElement) document.exitFullscreen(); }catch(e){}
+      setTimeout(function(){ try{ if(googleState) window.google.maps.event.trigger(googleState.map,'resize'); }catch(e){} centerOnDot(false); },80);
+    });
+    document.addEventListener('fullscreenchange', function(){ if(!document.fullscreenElement) container.classList.remove('hk-full'); setTimeout(function(){ try{ if(googleState) window.google.maps.event.trigger(googleState.map,'resize'); }catch(e){} },80); });
     function setFollow(on) {
       follow = on;
       if (!on) googleMovedByUser = true;
@@ -464,6 +479,7 @@
     function centerOnDot(zoomStreet) {
       if (!visible || !googleState) return;
       var view = liveView(map, opts);
+      camCur={lat:view.lat,lng:view.lng,heading:view.heading}; camTarget=camCur;
       try {
         googleState.map.setCenter({ lat: view.lat, lng: view.lng });
         if (zoomStreet) {
@@ -484,20 +500,36 @@
       return { src: imgs[0] ? imgs[0].src : '', photo: imgs[1] ? imgs[1].src : '',
         car: plate ? plate.textContent.trim() : '' };
     }
+    var camCur=null, camTarget=null, camRaf=null, camLastT=0;
+    function smoothCamTo(view){
+      camTarget={lat:view.lat,lng:view.lng,heading:view.heading};
+      if(!camCur) camCur={lat:view.lat,lng:view.lng,heading:view.heading};
+      if(camRaf) return;
+      function step(t){
+        camRaf=null;
+        if(!visible||!googleState||!follow||gesture.touching||!camTarget){camLastT=0;return;}
+        var now=(typeof t==='number')?t:Date.now();
+        var dt=camLastT?Math.min(100,Math.max(1,now-camLastT)):16.7; camLastT=now;
+        var k=1-Math.exp(-dt/280); /* same glide as van: van stays centred, map moves behind */
+        camCur.lat+=(camTarget.lat-camCur.lat)*k;
+        camCur.lng+=(camTarget.lng-camCur.lng)*k;
+        var dh=((camTarget.heading-camCur.heading+540)%360)-180;
+        camCur.heading=normalizeHeading(camCur.heading+dh*(1-Math.exp(-dt/300)));
+        try{ googleState.map.setCenter({lat:camCur.lat,lng:camCur.lng});
+          if(typeof googleState.map.setHeading==='function') googleState.map.setHeading(camCur.heading);
+        }catch(e){}
+        if(Math.abs(camTarget.lat-camCur.lat)>1e-7||Math.abs(camTarget.lng-camCur.lng)>1e-7||Math.abs(dh)>0.5)
+          camRaf=requestAnimationFrame(step); else camLastT=0;
+      }
+      camRaf=requestAnimationFrame(step);
+    }
     function dotTick() {
       if (!visible || !googleState) return;
       var view = liveView(map, opts);
       if (dot) { dot.setPosition({ lat: view.lat, lng: view.lng }); dot.setHeading(view.heading); dot.setVan(view.van || vanFromDom()); }
       if (speedPill) { var sp = container.querySelector('#speedPill');
         speedPill.set(isFinite(view.speed) ? Number(view.speed) : (sp ? parseFloat(sp.textContent) : 0)); }
-      if (follow && !gesture.touching) {
-        try {
-          googleState.map.setCenter({ lat: view.lat, lng: view.lng });
-          if (typeof googleState.map.setHeading === 'function') {
-            googleState.map.setHeading(view.heading);
-          }
-        } catch (e) {}
-      }
+      if (follow && !gesture.touching) smoothCamTo(view);
       /* follow OFF: camera untouched forever, dot still updates */
     }
 
@@ -517,6 +549,7 @@
       button.setAttribute('aria-label', button.title);
       button.setAttribute('aria-pressed', on ? 'true' : 'false');
       recenterBtn.classList.toggle('hk-show', on && !follow);
+      fsBtn.classList.toggle('hk-show', on);
       if (speedPill) speedPill.el.style.display = on ? '' : 'none';
       if (searchEl) searchEl.style.display = on ? '' : 'none';
       if (on) setFollow(true); /* opening Traffic = explicit live view */
@@ -556,9 +589,7 @@
           maps.event.addListener(googleState.map, 'dragstart', function () { setFollow(false); });
           /* zoom is never set programmatically after open, so any
              zoom change is the hand (+/- buttons, pinch, dblclick) */
-          maps.event.addListener(googleState.map, 'zoom_changed', function () {
-            if (visible && Date.now() > zoomGuardUntil) setFollow(false);
-          });
+          /* zoom +/- or pinch-zoom keeps follow: van stays centred */
         }
         if (!dotTimer) dotTimer = setInterval(dotTick, 700);
         button.disabled = false;
