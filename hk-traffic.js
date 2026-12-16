@@ -9,7 +9,7 @@
 (function () {
   'use strict';
 
-  var GOOGLE_MAPS_KEY ='AIzaSyCA8k0jVmuoHN2sPTUbYmIpsW0FUW-dya0';
+  var GOOGLE_MAPS_KEY = '__HK_GOOGLE_MAPS_KEY__';
   var loadPromise = null;
   var authFailed = false;
   var previousAuthFailure = window.gm_authFailure;
@@ -20,12 +20,14 @@
     style.id = 'hk-traffic-css';
     style.textContent = [
       '.hk-traffic-btn{position:absolute;top:12px;inset-inline-start:12px;z-index:6;',
-      'border:none;border-radius:999px;background:#fff;color:#173a35;padding:12px 16px;',
-      'font:800 15px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;',
+      'border:none;border-radius:999px;background:#fff;color:#173a35;padding:12px 16px;min-height:44px;',
+      'font:800 14px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;',
       'box-shadow:0 2px 10px rgba(0,0,0,.35);cursor:pointer}',
       '.hk-traffic-btn.hk-on{background:#1a73e8;color:#fff}',
       '.hk-traffic-btn:disabled{opacity:.65;cursor:wait}',
-      '.hk-traffic-overlay{position:absolute;inset:0;z-index:4;display:none;background:#e8e4e6}',
+      '.hk-traffic-overlay{position:absolute;inset:0;z-index:4;display:none;background:#e8e4e6;touch-action:none;overscroll-behavior:none}',
+      '.hk-traffic-recenter{position:absolute;right:12px;bottom:44px;z-index:8;display:none;width:48px;height:48px;border:none;border-radius:50%;background:#1a73e8;color:#fff;font-size:22px;box-shadow:0 2px 10px rgba(0,0,0,.35);cursor:pointer}',
+      '.hk-traffic-recenter.hk-show{display:block}',
       '.hk-traffic-overlay.hk-show{display:block}',
       '.hk-traffic-msg{position:absolute;left:12px;right:12px;bottom:12px;z-index:7;',
       'display:none;background:#fff;color:#7a1f1f;border:1px solid #e3b3b3;',
@@ -104,7 +106,7 @@
   }
 
   function clampZoom(zoom) {
-    zoom = Math.round(Number(zoom));
+    zoom = Number(zoom); /* keep fractional pinch zoom */
     if (!isFinite(zoom)) zoom = 12;
     return Math.max(3, Math.min(20, zoom));
   }
@@ -134,8 +136,13 @@
       streetViewControl: false,
       fullscreenControl: false,
       zoomControl: true,
-      clickableIcons: false
+      clickableIcons: false,
+      headingInteractionEnabled: true,
+      tiltInteractionEnabled: true
     };
+    /* Heading rotation needs Google's vector map. No Map ID is
+       needed for this; if vector creation is unavailable, fall
+       back to the normal map. */
     if (maps.RenderingType && maps.RenderingType.VECTOR) {
       options.renderingType = maps.RenderingType.VECTOR;
     }
@@ -150,12 +157,61 @@
     return { map: gmap, traffic: traffic };
   }
 
+
+  /* Hand drag/pinch detector on the overlay itself, capture phase,
+     so it fires before Google handles the gesture. Sync pauses the
+     instant a finger lands (no fighting the drag) and latches OFF
+     once the hand actually moves/pinches, until explicit recenter. */
+  function watchManual(el, state, onManual) {
+    var startX = 0, startY = 0, pointers = {};
+    function count() { return Object.keys(pointers).length; }
+    function down(x, y, id) {
+      pointers[id] = { x: x, y: y };
+      if (count() === 1) { startX = x; startY = y; }
+      state.touching = true;
+      if (count() > 1) onManual();
+    }
+    function move(x, y, id) {
+      if (!pointers[id]) return;
+      pointers[id] = { x: x, y: y };
+      if (count() > 1 || Math.hypot(x - startX, y - startY) > 8) onManual();
+    }
+    function up(id) {
+      delete pointers[id];
+      if (count() === 0) state.touching = false;
+    }
+    el.addEventListener('pointerdown', function (e) { down(e.clientX, e.clientY, e.pointerId); }, true);
+    el.addEventListener('pointermove', function (e) { move(e.clientX, e.clientY, e.pointerId); }, true);
+    ['pointerup','pointercancel'].forEach(function (ev) {
+      el.addEventListener(ev, function (e) { up(e.pointerId); }, true);
+    });
+    el.addEventListener('touchstart', function (e) {
+      for (var i = 0; i < e.changedTouches.length; i++) {
+        var t = e.changedTouches[i]; down(t.clientX, t.clientY, 't' + t.identifier);
+      }
+    }, { capture: true, passive: true });
+    el.addEventListener('touchmove', function (e) {
+      for (var i = 0; i < e.changedTouches.length; i++) {
+        var t = e.changedTouches[i]; move(t.clientX, t.clientY, 't' + t.identifier);
+      }
+    }, { capture: true, passive: true });
+    ['touchend','touchcancel'].forEach(function (ev) {
+      el.addEventListener(ev, function (e) {
+        for (var i = 0; i < e.changedTouches.length; i++) up('t' + e.changedTouches[i].identifier);
+      }, { capture: true, passive: true });
+    });
+  }
+
+  /* Attach a Traffic toggle to an existing MapLibre-backed HK map.
+     The existing map keeps running underneath, so live markers,
+     follow-camera, chat and polling are untouched. */
   function attach(map, container) {
     if (!map || !container || container.querySelector('.hk-traffic-btn')) return null;
     injectCss();
     if (getComputedStyle(container).position === 'static') {
       container.style.position = 'relative';
     }
+
     var button = document.createElement('button');
     button.type = 'button';
     button.className = 'hk-traffic-btn';
@@ -163,25 +219,50 @@
     button.title = 'Show Google live traffic';
     button.setAttribute('aria-label', 'Show Google live traffic');
     button.setAttribute('aria-pressed', 'false');
+
     var overlay = document.createElement('div');
     overlay.className = 'hk-traffic-overlay';
     overlay.setAttribute('aria-label', 'Google live traffic map');
+
     var message = document.createElement('div');
     message.className = 'hk-traffic-msg';
     message.setAttribute('role', 'status');
+
     container.appendChild(overlay);
     container.appendChild(button);
     container.appendChild(message);
+
     var visible = false;
     var googleState = null;
-    var manualUntil = 0;
+    var manual = false; /* hand moved Google map: sync OFF until recenter */
+    var gesture = { touching: false };
+    var lastSyncAt = 0;
     var googleMovedByUser = false;
     var syncQueued = false;
+    var recenterBtn = document.createElement('button');
+    recenterBtn.type = 'button';
+    recenterBtn.className = 'hk-traffic-recenter';
+    recenterBtn.textContent = '◎';
+    recenterBtn.title = 'Back to live position';
+    recenterBtn.setAttribute('aria-label', 'Back to live position');
+    container.appendChild(recenterBtn);
+    function setManual(on) {
+      manual = on;
+      if (on) googleMovedByUser = true;
+      recenterBtn.classList.toggle('hk-show', on && visible);
+    }
+    recenterBtn.addEventListener('click', function () {
+      setManual(false);
+      syncFromBase(true);
+    });
+    watchManual(overlay, gesture, function () { setManual(true); });
+
     function showMessage(text) {
       message.textContent = text;
       message.classList.add('hk-show');
       setTimeout(function () { message.classList.remove('hk-show'); }, 6000);
     }
+
     function setVisible(on) {
       visible = on;
       overlay.classList.toggle('hk-show', on);
@@ -190,7 +271,10 @@
       button.title = on ? 'Back to the live delivery map' : 'Show Google live traffic';
       button.setAttribute('aria-label', button.title);
       button.setAttribute('aria-pressed', on ? 'true' : 'false');
+      recenterBtn.classList.toggle('hk-show', on && manual);
+      if (on) setManual(false); /* opening Traffic = explicit live view */
       if (on && googleState) {
+        /* The overlay was display:none; let Google measure it again. */
         setTimeout(function () {
           try {
             window.google.maps.event.trigger(googleState.map, 'resize');
@@ -199,10 +283,14 @@
         }, 30);
       }
     }
+
     function syncFromBase(force) {
       if (!visible || !googleState) return;
-      if (!force && Date.now() < manualUntil) return;
+      if (force) setManual(false);
+      if (manual || gesture.touching) return; /* never fight the hand */
+      lastSyncAt = Date.now();
       var view = baseView(map);
+      googleState._hkSyncing = true;
       try {
         googleState.map.setCenter({ lat: view.lat, lng: view.lng });
         if (googleState.map.getZoom() !== view.zoom) googleState.map.setZoom(view.zoom);
@@ -210,7 +298,9 @@
           googleState.map.setHeading(view.heading);
         }
       } catch (e) {}
+      setTimeout(function(){ if(googleState) googleState._hkSyncing = false; }, 400);
     }
+
     function queueSync() {
       if (!visible || syncQueued) return;
       syncQueued = true;
@@ -219,18 +309,22 @@
         syncFromBase(false);
       });
     }
+
     if (map.gl && typeof map.gl.on === 'function') {
       map.gl.on('move', queueSync);
       map.gl.on('zoom', queueSync);
       map.gl.on('rotate', queueSync);
     }
+
     document.addEventListener('hk-google-auth-failure', function () {
       if (!visible) return;
       setVisible(false);
       showMessage('Google traffic is unavailable right now. The live delivery map is still working.');
     });
+
     button.addEventListener('click', function () {
       if (visible) {
+        /* Return to the place the person was inspecting in Google. */
         if (googleState && googleMovedByUser) {
           try {
             var c = googleState.map.getCenter();
@@ -241,18 +335,19 @@
         setVisible(false);
         return;
       }
+
       button.disabled = true;
       button.textContent = '🚦 Loading…';
       loadGoogle().then(function (maps) {
         if (!googleState) {
           googleState = createGoogleMap(maps, overlay, baseView(map));
-          maps.event.addListener(googleState.map, 'dragstart', function () {
-            manualUntil = Date.now() + 15000;
-            googleMovedByUser = true;
-          });
-          maps.event.addListener(googleState.map, 'dblclick', function () {
-            manualUntil = Date.now() + 15000;
-            googleMovedByUser = true;
+          maps.event.addListener(googleState.map, 'dragstart', function () { setManual(true); });
+          maps.event.addListener(googleState.map, 'dblclick', function () { setManual(true); });
+          ['zoom_changed','heading_changed'].forEach(function(ev){
+            maps.event.addListener(googleState.map, ev, function(){
+              if(visible && googleState._hkSyncing !== true &&
+                 Date.now() - lastSyncAt > 450) setManual(true);
+            });
           });
         }
         button.disabled = false;
@@ -263,6 +358,7 @@
         showMessage('Google traffic could not load. The live delivery map is still working.');
       });
     });
+
     return {
       button: button,
       isVisible: function () { return visible; },
@@ -270,6 +366,9 @@
     };
   }
 
+  /* Standalone page used inside the driver app iframe. The page
+     itself is only loaded after the driver taps Traffic, so Google
+     is still lazy. Its https origin satisfies the key restriction. */
   function standalone(container, view) {
     injectCss();
     container.classList.add('hk-traffic-overlay', 'hk-show');
@@ -277,6 +376,7 @@
     message.className = 'hk-traffic-msg';
     message.setAttribute('role', 'status');
     container.parentNode.appendChild(message);
+
     return loadGoogle().then(function (maps) {
       var state = createGoogleMap(maps, container, {
         lat: Number(view && view.lat) || 25.27,
@@ -284,10 +384,41 @@
         zoom: clampZoom(view && view.zoom),
         heading: normalizeHeading(view && view.heading)
       });
+      /* The driver app keeps this iframe alive between opens (one
+         Google load) and sends the current delivery-map view here. */
+      var manual2 = false, syncing2 = false, lastSync2 = 0;
+      var gesture2 = { touching: false };
+      var recenter2 = document.createElement('button');
+      recenter2.type = 'button';
+      recenter2.className = 'hk-traffic-recenter';
+      recenter2.textContent = '◎';
+      recenter2.title = 'Back to live position';
+      recenter2.setAttribute('aria-label', 'Back to live position');
+      container.parentNode.appendChild(recenter2);
+      function setManual2(on) {
+        manual2 = on;
+        recenter2.classList.toggle('hk-show', on);
+        try { window.parent.postMessage(
+          { type: on ? 'hk-traffic-manual' : 'hk-traffic-live' }, '*'); } catch (e) {}
+      }
+      recenter2.addEventListener('click', function () { setManual2(false); });
+      watchManual(container, gesture2, function () { if (!manual2) setManual2(true); });
+      maps.event.addListener(state.map, 'dragstart', function () { if (!manual2) setManual2(true); });
+      ['zoom_changed','heading_changed'].forEach(function(ev){
+        maps.event.addListener(state.map, ev, function(){
+          if(!syncing2 && Date.now() - lastSync2 > 450 && !manual2) setManual2(true);
+        });
+      });
       window.addEventListener('message', function (event) {
+        if (event.source !== window.parent) return;
         var data = event && event.data;
-        if (!data || data.type !== 'hk-traffic-view') return;
+        if (!data || (data.type !== 'hk-traffic-view' &&
+                      data.type !== 'hk-traffic-recenter')) return;
+        if (data.type === 'hk-traffic-recenter') setManual2(false);
+        if (manual2 || gesture2.touching) return; /* hand wins, no snap-back */
+        lastSync2 = Date.now();
         var lat = Number(data.lat), lng = Number(data.lng);
+        syncing2 = true;
         try {
           if (isFinite(lat) && isFinite(lng)) {
             state.map.setCenter({ lat: lat, lng: lng });
@@ -296,8 +427,8 @@
           if (data.heading != null && typeof state.map.setHeading === 'function') {
             state.map.setHeading(normalizeHeading(data.heading));
           }
-          maps.event.trigger(state.map, 'resize');
         } catch (e) {}
+        setTimeout(function(){ syncing2 = false; }, 400);
       });
       return state;
     }).catch(function () {
