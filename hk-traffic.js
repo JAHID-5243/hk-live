@@ -722,6 +722,7 @@
         '<button type="button" class="hk-pin-save">💾 Save pin</button>' +
         '<button type="button" class="hk-pin-del">➕ Add delivery</button>' +
         '<button type="button" class="hk-pin-cancel">✕</button></div>' +
+        '<div class="hk-pin-row" style="margin-top:8px"><button type="button" class="hk-pin-delete" style="background:#c62828;color:#fff">🗑 Delete pin</button></div>' +
         '<div class="hk-pin-done" style="display:none;color:#0b5fa5;font-weight:800;margin-top:8px"></div>';
       container.parentNode.appendChild(pinCard);
       var pinInput = pinCard.querySelector('input');
@@ -756,6 +757,15 @@
       }
       pinCard.querySelector('.hk-pin-save').addEventListener('click', function () { sendPin('hk-traffic-pin-save'); });
       pinCard.querySelector('.hk-pin-del').addEventListener('click', function () { sendPin('hk-traffic-pin-delivery'); });
+      pinCard.querySelector('.hk-pin-delete').addEventListener('click', function () {
+        /* Delete works before AND after Save/Add: parent removes
+           the saved pin + delivery stop at these exact coords. */
+        if (pinPos) { try { window.parent.postMessage({ type: 'hk-traffic-pin-delete',
+          lat: pinPos.lat, lng: pinPos.lng }, '*'); } catch (e) {} }
+        pinCard.classList.remove('hk-show');
+        if (pinMarker) pinMarker.setMap(null);
+        pinPos = null; pinSent = {};
+      });
       pinCard.querySelector('.hk-pin-cancel').addEventListener('click', function () {
         pinCard.classList.remove('hk-show');
         if (pinMarker) pinMarker.setMap(null);
