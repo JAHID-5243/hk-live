@@ -9,7 +9,7 @@
 (function () {
   'use strict';
 
-  var GOOGLE_MAPS_KEY = 'AIzaSyCA8k0jVmuoHN2sPTUbYmIpsW0FUW-dya0';
+  var GOOGLE_MAPS_KEY = '__HK_GOOGLE_MAPS_KEY__';
   var loadPromise = null;
   var authFailed = false;
   var previousAuthFailure = window.gm_authFailure;
@@ -19,22 +19,23 @@
     var style = document.createElement('style');
     style.id = 'hk-traffic-css';
     style.textContent = [
-      '.hk-traffic-btn{position:absolute;top:12px;inset-inline-start:12px;z-index:6;',
+      '.hk-traffic-btn{position:absolute;top:12px;inset-inline-start:12px;z-index:50;',
       'border:none;border-radius:999px;background:#fff;color:#173a35;padding:12px 16px;min-height:44px;',
       'font:800 14px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;',
       'box-shadow:0 2px 10px rgba(0,0,0,.35);cursor:pointer}',
       '.hk-traffic-btn.hk-on{background:#1a73e8;color:#fff}',
       '.hk-traffic-btn:disabled{opacity:.65;cursor:wait}',
-      '.hk-traffic-overlay{position:absolute;inset:0;z-index:4;display:none;background:#e8e4e6;touch-action:none;overscroll-behavior:none}',
-      '.hk-traffic-recenter{position:absolute;right:12px;bottom:44px;z-index:8;display:none;width:48px;height:48px;border:none;border-radius:50%;background:#fff;color:#1a73e8;font-size:22px;box-shadow:0 2px 10px rgba(0,0,0,.35);cursor:pointer}',
+      '.hk-traffic-overlay{position:absolute;inset:0;z-index:40;display:none;background:#e8e4e6;touch-action:none;overscroll-behavior:none}',
+      '.hk-traffic-open .hk-marker,.hk-traffic-open .maplibregl-marker,.hk-traffic-open .maplibregl-popup,.hk-traffic-open .hk-map-ctls,.hk-traffic-open .maplibregl-ctrl,.hk-traffic-open .map-search,.hk-traffic-open #speedPill{display:none!important}',
+      '.hk-traffic-recenter{position:absolute;right:12px;bottom:44px;z-index:50;display:none;width:48px;height:48px;border:none;border-radius:50%;background:#fff;color:#1a73e8;font-size:22px;box-shadow:0 2px 10px rgba(0,0,0,.35);cursor:pointer}',
       '.hk-traffic-recenter.hk-show{display:block}',
       '.hk-traffic-overlay.hk-show{display:block}',
-      '.hk-traffic-msg{position:absolute;left:12px;right:12px;bottom:12px;z-index:7;',
-      'display:none;background:#fff;color:#7a1f1f;border:1px solid #e3b3b3;',
+      '.hk-traffic-msg{position:absolute;left:12px;right:12px;bottom:12px;z-index:55;',
+      'display:none;background:#fff;color:#7a1f1f;border:1px solid #e3b3b3;z-index:55;',
       'border-radius:12px;padding:11px 13px;font:700 14px/1.4 system-ui,sans-serif;',
       'box-shadow:0 2px 10px rgba(0,0,0,.3)}',
       '.hk-traffic-msg.hk-show{display:block}',
-      '.hk-pin-card{position:absolute;left:12px;right:12px;bottom:12px;z-index:9;display:none;background:#fff;border-radius:14px;padding:12px;box-shadow:0 2px 14px rgba(0,0,0,.4);font:600 14px system-ui,sans-serif;color:#173a35}',
+      '.hk-pin-card{position:absolute;left:12px;right:12px;bottom:12px;z-index:55;display:none;background:#fff;border-radius:14px;padding:12px;box-shadow:0 2px 14px rgba(0,0,0,.4);font:600 14px system-ui,sans-serif;color:#173a35}',
       '.hk-pin-card.hk-show{display:block}',
       '.hk-pin-card input{width:100%;box-sizing:border-box;padding:10px;border:1px solid #bbb;border-radius:9px;font-size:16px;margin:8px 0}',
       '.hk-pin-card .hk-pin-row{display:flex;gap:8px}',
@@ -132,10 +133,11 @@
       heading: normalizeHeading(heading) };
   }
 
+  var TRAFFIC_ZOOM = 16; /* street level: traffic lines visible */
   function createGoogleMap(maps, overlay, view) {
     var options = {
       center: { lat: view.lat, lng: view.lng },
-      zoom: view.zoom,
+      zoom: TRAFFIC_ZOOM,
       heading: normalizeHeading(view.heading),
       gestureHandling: 'greedy',
       mapTypeControl: false,
@@ -293,16 +295,24 @@
     }
     recenterBtn.addEventListener('click', function () {
       setFollow(true);
-      centerOnDot();
+      centerOnDot(true);
     });
     watchManual(overlay, gesture, function () { setFollow(false); });
     /* Camera moves ONLY here: explicit open / ◎ recenter, or
        follow-pan to the dot. Zoom is never touched after open. */
-    function centerOnDot() {
+    var zoomGuardUntil = 0;
+    function centerOnDot(zoomStreet) {
       if (!visible || !googleState) return;
       var view = baseView(map);
       try {
         googleState.map.setCenter({ lat: view.lat, lng: view.lng });
+        if (zoomStreet) {
+          /* Open / ◎ recenter: street zoom 16. Guard so this
+             programmatic zoom is not read as a hand zoom. */
+          zoomGuardUntil = Date.now() + 800;
+          googleState.map.setZoom(TRAFFIC_ZOOM);
+          if (googleState.traffic) googleState.traffic.setMap(googleState.map);
+        }
         if (typeof googleState.map.setHeading === 'function') {
           googleState.map.setHeading(view.heading);
         }
@@ -331,6 +341,7 @@
 
     function setVisible(on) {
       visible = on;
+      container.classList.toggle('hk-traffic-open', on);
       overlay.classList.toggle('hk-show', on);
       button.classList.toggle('hk-on', on);
       button.textContent = on ? '✕ Traffic' : '🚦 Traffic';
@@ -344,7 +355,7 @@
         setTimeout(function () {
           try {
             window.google.maps.event.trigger(googleState.map, 'resize');
-            centerOnDot();
+            centerOnDot(true);
           } catch (e) {}
         }, 30);
       }
@@ -381,7 +392,7 @@
           /* zoom is never set programmatically after open, so any
              zoom change is the hand (+/- buttons, pinch, dblclick) */
           maps.event.addListener(googleState.map, 'zoom_changed', function () {
-            if (visible) setFollow(false);
+            if (visible && Date.now() > zoomGuardUntil) setFollow(false);
           });
         }
         if (!dotTimer) dotTimer = setInterval(dotTick, 1000);
@@ -397,7 +408,7 @@
     return {
       button: button,
       isVisible: function () { return visible; },
-      sync: function () { setFollow(true); centerOnDot(); }
+      sync: function () { setFollow(true); centerOnDot(true); }
     };
   }
 
@@ -417,7 +428,7 @@
       var state = createGoogleMap(maps, container, {
         lat: Number(view && view.lat) || 25.27,
         lng: Number(view && view.lng) || 55.35,
-        zoom: clampZoom(view && view.zoom),
+        zoom: TRAFFIC_ZOOM,
         heading: normalizeHeading(view && view.heading)
       });
       /* Free-map behaviour, like the free map: this Google map
@@ -445,9 +456,15 @@
         try { window.parent.postMessage(
           { type: on ? 'hk-traffic-live' : 'hk-traffic-manual' }, '*'); } catch (e) {}
       }
-      function centerOnDot2(heading) {
+      var zoomGuard2Until = 0;
+      function centerOnDot2(heading, zoomStreet) {
         try {
           state.map.setCenter({ lat: lastPos.lat, lng: lastPos.lng });
+          if (zoomStreet) {
+            zoomGuard2Until = Date.now() + 800;
+            state.map.setZoom(TRAFFIC_ZOOM);
+            if (state.traffic) state.traffic.setMap(state.map);
+          }
           if (heading != null && typeof state.map.setHeading === 'function') {
             state.map.setHeading(normalizeHeading(heading));
           }
@@ -455,7 +472,7 @@
       }
       recenter2.addEventListener('click', function () {
         setFollow2(true);
-        centerOnDot2(null);
+        centerOnDot2(null, true);
       });
       /* ONE blue dot only (dot2 above). Pin is a separate RED
          marker shown HERE in the Google map with its own
@@ -534,7 +551,7 @@
       });
       maps.event.addListener(state.map, 'dragstart', function () { if (follow2) setFollow2(false); });
       /* zoom never set programmatically => any zoom change = hand */
-      maps.event.addListener(state.map, 'zoom_changed', function () { if (follow2) setFollow2(false); });
+      maps.event.addListener(state.map, 'zoom_changed', function () { if (follow2 && Date.now() > zoomGuard2Until) setFollow2(false); });
       window.addEventListener('message', function (event) {
         if (event.source !== window.parent) return;
         var data = event && event.data;
@@ -550,7 +567,7 @@
         }
         if (data.type === 'hk-traffic-recenter') {
           setFollow2(true);
-          centerOnDot2(data.heading);
+          centerOnDot2(data.heading, true);
           return;
         }
         /* GPS update: dot always moves; camera only in follow. */
