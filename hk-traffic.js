@@ -14,6 +14,7 @@
   var authFailed = false;
   var previousAuthFailure = window.gm_authFailure;
   
+  
 
   function injectCss() {
     if (document.getElementById('hk-traffic-css')) return;
