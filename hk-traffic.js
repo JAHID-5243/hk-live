@@ -26,7 +26,7 @@
       '.hk-traffic-btn.hk-on{background:#1a73e8;color:#fff}',
       '.hk-traffic-btn:disabled{opacity:.65;cursor:wait}',
       '.hk-traffic-overlay{position:absolute;inset:0;z-index:40;display:none;background:#e8e4e6;touch-action:none;overscroll-behavior:none}',
-      '.hk-traffic-open .hk-marker,.hk-traffic-open .maplibregl-marker,.hk-traffic-open .maplibregl-popup,.hk-traffic-open .hk-map-ctls,.hk-traffic-open .maplibregl-ctrl,.hk-traffic-open .map-search,.hk-traffic-open #speedPill{display:none!important}',
+      '.hk-traffic-open .hk-layers-btn,.hk-traffic-open .hk-layers-panel,.hk-traffic-open .hk-marker,.hk-traffic-open .maplibregl-marker,.hk-traffic-open .maplibregl-popup,.hk-traffic-open .hk-map-ctls,.hk-traffic-open .maplibregl-ctrl,.hk-traffic-open .map-search,.hk-traffic-open #speedPill{display:none!important}',
       '.hk-traffic-recenter{position:absolute;right:12px;bottom:44px;z-index:50;display:none;width:44px;height:44px;border:none;border-radius:50%;background:#fff;color:#1a73e8;font-size:22px;box-shadow:0 2px 10px rgba(0,0,0,.35);cursor:pointer}',
       '.hk-traffic-recenter.hk-show{display:block}',
       '.hk-traffic-fs{position:absolute;right:12px;top:118px;z-index:999;display:none;width:44px;height:44px;border:none;border-radius:50%;background:#fff;color:#173a35;font-size:20px;box-shadow:0 2px 10px rgba(0,0,0,.35);cursor:pointer}',
@@ -52,6 +52,13 @@
       '.hk-speed-pill{position:absolute;left:12px;bottom:12px;z-index:50;pointer-events:none;background:rgba(10,40,35,.88);color:#fff;border-radius:999px;padding:6px 13px;font:800 15px system-ui,sans-serif;box-shadow:0 2px 10px rgba(0,0,0,.35)}',
       '.hk-gsearch{position:absolute;top:8px;left:8px;right:64px;z-index:50;display:flex;gap:6px}',
       '.hk-gsearch input{flex:1;min-width:0;height:38px;border:none;border-radius:999px;padding:0 14px;font-size:15px;box-shadow:0 2px 10px rgba(0,0,0,.35);outline:none}',
+      '.hk-van-flip>img{transform:scaleX(-1)}',
+      '.hk-van-flip .hk-van-photo{left:auto;right:18px}',
+      '.hk-layers-btn{position:absolute;right:12px;bottom:96px;z-index:60;width:44px;height:44px;border:none;border-radius:50%;background:#fff;color:#173a35;font-size:20px;box-shadow:0 2px 10px rgba(0,0,0,.35);cursor:pointer}',
+      '.hk-layers-panel{position:absolute;right:12px;bottom:148px;z-index:61;display:none;background:#fff;border-radius:14px;padding:10px;box-shadow:0 2px 14px rgba(0,0,0,.4);font:700 14px system-ui,sans-serif;color:#173a35;min-width:190px}',
+      '.hk-layers-panel.hk-show{display:block}',
+      '.hk-layers-panel button{display:block;width:100%;text-align:left;border:none;background:none;padding:10px 8px;border-radius:9px;font:inherit;cursor:pointer;color:#173a35}',
+      '.hk-layers-panel button.hk-on{background:#e3f0ff;color:#0b5fa5}',
       '.hk-gsearch button{width:38px;height:38px;border:none;border-radius:50%;background:#fff;font-size:16px;box-shadow:0 2px 10px rgba(0,0,0,.35);cursor:pointer}'
     ].join('');
     document.head.appendChild(style);
@@ -165,7 +172,7 @@
       heading: normalizeHeading(view.heading),
       gestureHandling: 'greedy',
       mapTypeControl: false,
-      streetViewControl: false,
+      streetViewControl: true,
       fullscreenControl: true,
       zoomControl: true,
       clickableIcons: false,
@@ -186,7 +193,17 @@
     }
     var traffic = new maps.TrafficLayer({ autoRefresh: true });
     traffic.setMap(gmap);
-    return { map: gmap, traffic: traffic };
+    var state = { map: gmap, traffic: traffic, trafficOn: true, buildings: false, mapType: 'default' };
+    try {
+      var saved = localStorage.getItem('hkGoogleMapType');
+      if (saved === 'satellite') { gmap.setMapTypeId('hybrid'); state.mapType = saved; }
+      else if (saved === 'terrain') { gmap.setMapTypeId('terrain'); state.mapType = saved; }
+      if (localStorage.getItem('hkGoogleTraffic') === '0') { traffic.setMap(null); state.trafficOn = false; }
+      if (localStorage.getItem('hkGoogleBuildings') === '1') {
+        state.buildings = true; if (gmap.setTilt) gmap.setTilt(45);
+      }
+    } catch (e) {}
+    return state;
   }
 
 
@@ -218,7 +235,11 @@
       var pt=proj.fromLatLngToDivPixel(new maps.LatLng(cur.lat,cur.lng));if(!pt)return;
       var mh=0;try{mh=(typeof gmap.getHeading==='function'&&gmap.getHeading())||0;}catch(e){}
       el.style.transform='translate('+(pt.x-42)+'px,'+(pt.y-22)+'px)';
-      rot.style.transform='rotate('+(curH-mh+90)+'deg)';
+      /* v6.6 upright van: flip + slight tilt, never sideways/upside-down */
+      var _a=(curH-mh)*Math.PI/180, _flip=Math.sin(_a)>=0;
+      rot.style.transform='rotate('+(35*-Math.cos(_a)*(_flip?1:-1)).toFixed(1)+'deg)';
+      var _wrap=rot.querySelector('.hk-van-wrap');
+      if(_wrap) _wrap.classList.toggle('hk-van-flip',_flip);
     };
     overlay.setMap(gmap);
     function step(t){
@@ -277,6 +298,81 @@
      live GPS dot through the delivery stops, with numbered stop
      markers. Sits above the traffic lines, below the van and
      the tap pin; markers are not clickable so pin tap still works. */
+  /* v6.6 Google map types: Default / Satellite (hybrid, labels) /
+     Terrain / Traffic on-off / Street View / Raised buildings
+     (45° tilt). Choice remembered. */
+  function makeLayers(parent, maps, state, onMsg) {
+    var btn = document.createElement('button');
+    btn.type = 'button'; btn.className = 'hk-layers-btn'; btn.textContent = '🗺️';
+    btn.title = 'Map type'; btn.setAttribute('aria-label', 'Map type');
+    var panel = document.createElement('div');
+    panel.className = 'hk-layers-panel';
+    panel.innerHTML = '<div style="padding:2px 8px 6px">Map type</div>' +
+      '<button type="button" data-t="default">🗺️ Default</button>' +
+      '<button type="button" data-t="satellite">🛰️ Satellite</button>' +
+      '<button type="button" data-t="terrain">⛰️ Terrain</button>' +
+      '<button type="button" data-t="traffic">🚦 Traffic</button>' +
+      '<button type="button" data-t="streetview">🧍 Street View</button>' +
+      '<button type="button" data-t="buildings">🏢 Raised buildings</button>';
+    function mark() {
+      panel.querySelectorAll('button').forEach(function (b) {
+        var t = b.getAttribute('data-t');
+        b.classList.toggle('hk-on', t === state.mapType ||
+          (t === 'traffic' && state.trafficOn) ||
+          (t === 'buildings' && state.buildings));
+      });
+    }
+    function save(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+    btn.addEventListener('click', function (e) {
+      e.stopPropagation(); panel.classList.toggle('hk-show'); mark();
+    });
+    panel.querySelectorAll('button').forEach(function (b) {
+      b.addEventListener('click', function (e) {
+        e.stopPropagation();
+        var t = b.getAttribute('data-t'), g = state.map;
+        try {
+          if (t === 'default' || t === 'satellite' || t === 'terrain') {
+            g.setMapTypeId(t === 'satellite' ? 'hybrid' : (t === 'terrain' ? 'terrain' : 'roadmap'));
+            state.mapType = t; save('hkGoogleMapType', t);
+          } else if (t === 'traffic') {
+            state.trafficOn = !state.trafficOn;
+            state.traffic.setMap(state.trafficOn ? g : null);
+            save('hkGoogleTraffic', state.trafficOn ? '1' : '0');
+          } else if (t === 'buildings') {
+            state.buildings = !state.buildings;
+            if (g.setTilt) g.setTilt(state.buildings ? 45 : 0);
+            if (state.buildings && g.getZoom && g.getZoom() < 17) g.setZoom(17);
+            save('hkGoogleBuildings', state.buildings ? '1' : '0');
+          } else if (t === 'streetview') {
+            var c = g.getCenter();
+            var pano = g.getStreetView();
+            if (maps.StreetViewService && c) {
+              new maps.StreetViewService().getPanorama(
+                { location: c, radius: 150 }, function (data, status) {
+                  if (status === 'OK' && data && data.location) {
+                    pano.setPano(data.location.pano); pano.setVisible(true);
+                  } else if (onMsg) onMsg('No Street View photo near here.');
+                });
+            } else if (pano) { pano.setPosition(c); pano.setVisible(true); }
+          }
+        } catch (err) {}
+        mark();
+        if (t !== 'traffic' && t !== 'buildings') panel.classList.remove('hk-show');
+      });
+    });
+    ['pointerdown', 'touchstart'].forEach(function (ev) {
+      btn.addEventListener(ev, function (e) { e.stopPropagation(); }, true);
+      panel.addEventListener(ev, function (e) { e.stopPropagation(); }, true);
+    });
+    parent.appendChild(btn); parent.appendChild(panel);
+    return { btn: btn, panel: panel,
+      setVisible: function (on) {
+        btn.style.display = on ? '' : 'none';
+        if (!on) panel.classList.remove('hk-show');
+        panel.style.display = on ? '' : 'none';
+      } };
+  }
+
   function makeRouteDrawer(maps, gmap) {
     var line = null, stopMarkers = [], lastSig = '';
     function clean(pts) {
@@ -455,7 +551,7 @@
     var gesture = { touching: false };
     var googleMovedByUser = false;
     var dot = null, dotTimer = null, speedPill = null, searchEl = null;
-    var routeDrawer = null, pendingRoute = null;
+    var routeDrawer = null, pendingRoute = null, layersCtl = null;
     var recenterBtn = document.createElement('button');
     recenterBtn.type = 'button';
     recenterBtn.className = 'hk-traffic-recenter';
@@ -563,6 +659,7 @@
       recenterBtn.classList.toggle('hk-show', on && !follow);
       fsBtn.classList.add('hk-show');
       if (speedPill) speedPill.el.style.display = on ? '' : 'none';
+      if (layersCtl) layersCtl.setVisible(on);
       if (searchEl) searchEl.style.display = on ? '' : 'none';
       if (on) setFollow(true); /* opening Traffic = explicit live view */
       if (on && googleState) {
@@ -597,6 +694,7 @@
             try { googleState.map.setCenter({ lat: lat, lng: lng }); googleState.map.setZoom(TRAFFIC_ZOOM); } catch (e) {}
           });
           routeDrawer = makeRouteDrawer(maps, googleState.map);
+          layersCtl = makeLayers(container, maps, googleState, showMessage);
           if (pendingRoute) routeDrawer.update(pendingRoute.route, pendingRoute.stops, pendingRoute.opts);
           maps.event.addListener(googleState.map, 'dragstart', function () { setFollow(false); });
           /* zoom is never set programmatically after open, so any
@@ -680,6 +778,10 @@
         showPin(lat, lng);
       });
       var routeDrawer2 = makeRouteDrawer(maps, state.map);
+      makeLayers(container.parentNode, maps, state, function (t) {
+        message.textContent = t; message.classList.add('hk-show');
+        setTimeout(function () { message.classList.remove('hk-show'); }, 5000);
+      });
       var recenter2 = document.createElement('button');
       recenter2.type = 'button';
       recenter2.className = 'hk-traffic-recenter';
