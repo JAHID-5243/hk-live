@@ -367,26 +367,33 @@
       if (Math.hypot(x - startX, y - startY) > 14) tapMoved = true;
       if (count() > 1 || Math.hypot(x - startX, y - startY) > 8) onManual();
     }
-    function up(id) {
+    function up(id, x, y, cancelled) {
       var wasSingle = count() === 1 && !!pointers[id];
       delete pointers[id];
       if (count() === 0) {
         state.touching = false;
-        /* Short single-finger tap only: drag/pinch/long-press no pin. */
-        if (wasSingle && !tapMulti && !tapMoved && Date.now() - tapAt <= 550) {
+        /* Short single-finger tap only: drag/pinch/long-press no pin.
+           Exact release point (falls back to down point). */
+        if (!cancelled && wasSingle && !tapMulti && !tapMoved &&
+            Date.now() - tapAt <= 550) {
+          var tx = isFinite(x) ? x : startX, ty = isFinite(y) ? y : startY;
           state.lastTapAt = Date.now();
-          state.lastTapX = startX; state.lastTapY = startY;
-          if (onTap) onTap(startX, startY);
+          state.lastTapX = tx; state.lastTapY = ty;
+          if (onTap) onTap(tx, ty);
         }
       }
     }
     el.addEventListener('pointerdown', function (e) { down(e.clientX, e.clientY, e.pointerId); }, true);
     el.addEventListener('pointermove', function (e) { move(e.clientX, e.clientY, e.pointerId); }, true);
-    ['pointerup','pointercancel'].forEach(function (ev) {
-      el.addEventListener(ev, function (e) { up(e.pointerId); }, true);
-    });
-    window.addEventListener('pointerup',function(){pointers={};state.touching=false;},true);
-    window.addEventListener('pointercancel',function(){pointers={};state.touching=false;},true);
+    el.addEventListener('pointerup', function (e) { up(e.pointerId, e.clientX, e.clientY, false); }, true);
+    el.addEventListener('pointercancel', function (e) { up(e.pointerId, e.clientX, e.clientY, true); }, true);
+    /* Stuck-touch guard ONLY in bubble phase: a capture-phase
+       window pointerup fires BEFORE the overlay's own handler and
+       wipes `pointers`, so the tap was never seen and no pin ever
+       dropped. Bubble runs after the overlay handler; it only
+       clears state when the finger was released outside. */
+    window.addEventListener('pointerup',function(){pointers={};state.touching=false;},false);
+    window.addEventListener('pointercancel',function(){pointers={};state.touching=false;},false);
     if (typeof window !== 'undefined' && window.PointerEvent) return;
     el.addEventListener('touchstart', function (e) {
       for (var i = 0; i < e.changedTouches.length; i++) {
@@ -400,7 +407,10 @@
     }, { capture: true, passive: true });
     ['touchend','touchcancel'].forEach(function (ev) {
       el.addEventListener(ev, function (e) {
-        for (var i = 0; i < e.changedTouches.length; i++) up('t' + e.changedTouches[i].identifier);
+        for (var i = 0; i < e.changedTouches.length; i++) {
+          var t = e.changedTouches[i];
+          up('t' + t.identifier, t.clientX, t.clientY, ev === 'touchcancel');
+        }
       }, { capture: true, passive: true });
     });
   }
@@ -716,7 +726,13 @@
       container.parentNode.appendChild(pinCard);
       var pinInput = pinCard.querySelector('input');
       var pinDone = pinCard.querySelector('.hk-pin-done');
+      var pinSent = {};
       function showPin(lat, lng) {
+        /* Pinning = inspecting this exact place: stop follow so
+           GPS recentering cannot carry the map (and pin) away
+           while the driver names/saves it. ◎ resumes follow. */
+        if (follow2) setFollow2(false);
+        pinSent = {};
         pinPos = { lat: lat, lng: lng };
         if (!pinMarker) {
           pinMarker = new maps.Marker({ map: state.map, position: pinPos,
@@ -729,7 +745,8 @@
           lat: lat, lng: lng }, '*'); } catch (e) {}
       }
       function sendPin(kind) {
-        if (!pinPos) return;
+        if (!pinPos || pinSent[kind]) return; /* double-tap: no duplicate pin */
+        pinSent[kind] = true;
         try { window.parent.postMessage({ type: kind,
           lat: pinPos.lat, lng: pinPos.lng,
           name: pinInput.value.trim() }, '*'); } catch (e) {}
