@@ -14,7 +14,8 @@
      (driver app, customer viewer, GM panel) — MapLibre GL bundled
      locally, free OpenStreetMap tiles, big round controls on the
      right like the driver app: + / − / compass / blue live button. */
-  .hk-marker{position:absolute;left:0;top:0;will-change:transform;background:none;border:none;cursor:pointer;}
+  .hk-marker{position:absolute;left:0;top:0;will-change:transform;transition:none;background:none;border:none;cursor:pointer;}
+  .maplibregl-marker{transition:none !important;}
   .maplibregl-popup-content{border-radius:14px;padding:14px;font-family:inherit;font-size:1rem;}
   .maplibregl-popup-close-button{font-size:1.3rem;padding:2px 8px;}
   /* v3.0: 3D Hiace van marker (no badge circle, like Google Maps vehicle) */
@@ -222,7 +223,9 @@
       var self = this;
       this.handlers = { click: [], popupopen: [] };
       this.currentPopup = null;
-      this.hkOnGesture = null;  /* user drag/zoom/rotate/pitch */
+      this.hkOnGesture = null;
+      this.hkGestureActive = false; this.hkGestureUntil = 0; this.hkOnGestureEnd = null;
+          this.hkGestureTypes = {}; this.hkUserZoom = null; /* pinch/button zoom the user chose: follow must never restore the old zoom */  /* user drag/zoom/rotate/pitch */
       this.hkOnRotate = null;   /* bearing changed (compass + truck facing) */
       this.gl = new maplibregl.Map({
         container: id,
@@ -245,13 +248,108 @@
         q.forEach(function(fn){ try{ fn(); }catch(e){} });
       });
       this.gl.on('click', function(e){
+        /* Our own short-tap detector below emits first on touch;
+           swallow MapLibre's duplicate click for that same tap. */
+        if(self._hkTapSuppressUntil && Date.now() < self._hkTapSuppressUntil) return;
         var ev = { latlng: { lat: e.lngLat.lat, lng: e.lngLat.lng } };
         self.handlers.click.forEach(function(fn){ try{ fn(ev); }catch(err){} });
       });
+      /* Hand tap-to-pin: a real finger tap often moves a few px,
+         enough for MapLibre to start a drag and swallow its click,
+         so no pin dropped. Detect a SHORT single-finger tap on the
+         map canvas itself (markers, search bar, controls and popups
+         sit above the canvas and never reach this) and emit the
+         same click. Drag (>14px), pinch (second finger) and
+         long-press (>550ms) never emit. */
+      (function(){
+        var canvas = null;
+        try{ canvas = self.gl.getCanvas && self.gl.getCanvas(); }catch(err){}
+        if(!canvas || !canvas.addEventListener) return;
+        var tap = null;
+        function xy(ev){
+          var r = canvas.getBoundingClientRect ? canvas.getBoundingClientRect() : { left: 0, top: 0 };
+          return { x: ev.clientX - r.left, y: ev.clientY - r.top };
+        }
+        function start(id, p){
+          if(tap){ tap.multi = true; return; }
+          tap = { id: id, x: p.x, y: p.y, at: Date.now(), moved: false, multi: false };
+        }
+        function move(id, p){
+          if(tap && tap.id === id &&
+             (Math.abs(p.x - tap.x) > 14 || Math.abs(p.y - tap.y) > 14)) tap.moved = true;
+        }
+        function end(id, p){
+          if(!tap || tap.id !== id) return;
+          var t = tap; tap = null;
+          if(t.multi || t.moved || Date.now() - t.at > 550 ||
+             Math.abs(p.x - t.x) > 14 || Math.abs(p.y - t.y) > 14) return;
+          try{
+            var ll = self.gl.unproject([p.x, p.y]);
+            self._hkTapSuppressUntil = Date.now() + 700;
+            var ev = { latlng: { lat: ll.lat, lng: ll.lng } };
+            self.handlers.click.forEach(function(fn){ try{ fn(ev); }catch(err){} });
+          }catch(err){}
+        }
+        function cancel(id){ if(tap && (id == null || tap.id === id)) tap = null; }
+        if(typeof window !== 'undefined' && window.PointerEvent){
+          canvas.addEventListener('pointerdown', function(ev){
+            if(ev.button != null && ev.button > 0) return;
+            start(ev.pointerId, xy(ev));
+          });
+          canvas.addEventListener('pointermove', function(ev){ move(ev.pointerId, xy(ev)); });
+          canvas.addEventListener('pointerup', function(ev){ end(ev.pointerId, xy(ev)); });
+          canvas.addEventListener('pointercancel', function(ev){ cancel(ev.pointerId); });
+        } else {
+          canvas.addEventListener('touchstart', function(ev){
+            for(var i = 0; i < ev.changedTouches.length; i++)
+              start(ev.changedTouches[i].identifier, xy(ev.changedTouches[i]));
+          }, { passive: true });
+          canvas.addEventListener('touchmove', function(ev){
+            for(var i = 0; i < ev.changedTouches.length; i++)
+              move(ev.changedTouches[i].identifier, xy(ev.changedTouches[i]));
+          }, { passive: true });
+          canvas.addEventListener('touchend', function(ev){
+            for(var i = 0; i < ev.changedTouches.length; i++)
+              end(ev.changedTouches[i].identifier, xy(ev.changedTouches[i]));
+          }, { passive: true });
+          canvas.addEventListener('touchcancel', function(){ cancel(null); }, { passive: true });
+        }
+      })();
       ['dragstart','zoomstart','rotatestart','pitchstart'].forEach(function(evName){
         self.gl.on(evName, function(e){
-          if(e && e.originalEvent && typeof self.hkOnGesture === 'function'){
-            try{ self.hkOnGesture(evName); }catch(err){}
+          if(e && e.originalEvent){
+            /* Pinch/drag wins instantly: kill any follow-camera ease
+               so it cannot fight the fingers or restore the old view. */
+            self.hkGestureTypes[evName.replace('start','')] = true;
+            self.hkGestureActive = true;
+            self.hkGestureUntil = Date.now() + 4000;
+            if(self._hkGestureWatchdog) clearTimeout(self._hkGestureWatchdog);
+            self._hkGestureWatchdog = setTimeout(function(){ self.hkGestureTypes={}; self.hkGestureActive=false; self.hkGestureUntil=Date.now()+300; }, 6000);
+            try{ if(self.gl.stop) self.gl.stop(); }catch(err){}
+            if(typeof self.hkOnGesture === 'function'){
+              try{ self.hkOnGesture(evName); }catch(err){}
+            }
+          }
+        });
+      });
+      self.gl.on('zoom', function(){
+        if(self.hkGestureActive){
+          try{ self.hkUserZoom = self.gl.getZoom(); }catch(err){}
+        }
+      });
+      ['dragend','zoomend','rotateend','pitchend'].forEach(function(evName){
+        self.gl.on(evName, function(e){
+          var kind = evName.replace('end','');
+          /* MapLibre may omit originalEvent on the final end event
+             after touchend; a tracked gesture type is enough. */
+          if(self.hkGestureTypes[kind] || (e && e.originalEvent)){
+            delete self.hkGestureTypes[kind];
+            try{ self.hkUserZoom = self.gl.getZoom(); }catch(err){}
+            self.hkGestureActive = Object.keys(self.hkGestureTypes).length > 0;
+            self.hkGestureUntil = Date.now() + 2500;
+            if(typeof self.hkOnGestureEnd === 'function'){
+              try{ self.hkOnGestureEnd(evName); }catch(err){}
+            }
           }
         });
       });
@@ -269,11 +367,13 @@
       return this;
     };
     MapWrap.prototype.setView = function(latlng, zoom){
+        this.hkUserZoom = null; /* explicit jump/fit replaces the user's zoom choice */
       try{ this.gl.jumpTo({ center: toLngLat(latlng), zoom: (zoom || 15) - 1,
         bearing: 0, pitch: 0, padding: { top: 0, bottom: 0, left: 0, right: 0 } }); }catch(e){}
       return this;
     };
     MapWrap.prototype.flyTo = function(latlng, zoom, opts){
+        this.hkUserZoom = null; /* explicit jump/fit replaces the user's zoom choice */
       var dur = (opts && opts.duration) ? opts.duration * 1000 : 700;
       try{
         if(this.loaded) this.gl.flyTo({ center: toLngLat(latlng), zoom: (zoom || 16) - 1,
@@ -287,6 +387,7 @@
       try{ return this.gl.getZoom() + 1; }catch(e){ return 15; }
     };
     MapWrap.prototype.fitBounds = function(bounds, opts){
+        this.hkUserZoom = null; /* explicit jump/fit replaces the user's zoom choice */
       if(!bounds) return this;
       var west, east, south, north;
       if(Array.isArray(bounds)){
@@ -305,6 +406,7 @@
       return this;
     };
     MapWrap.prototype.invalidateSize = function(){
+      if(this.hkGestureActive) return this;
       try{ this.gl.resize(); }catch(e){}
       return this;
     };
@@ -318,10 +420,11 @@
       return this;
     };
     MapWrap.prototype.hkEaseCamera = function(cam){
+      if(!cam.force && (this.hkGestureActive || Date.now() < this.hkGestureUntil)) return;
       try{
         this.gl.easeTo({
           center: [cam.lng, cam.lat],
-          zoom: (typeof cam.zoom === 'number') ? cam.zoom : this.gl.getZoom(),
+          zoom: (!cam.forceZoom && this.hkUserZoom != null) ? this.hkUserZoom : ((typeof cam.zoom === 'number') ? cam.zoom : this.gl.getZoom()), /* follow centres the marker only; user's pinch/button zoom stays */
           bearing: (typeof cam.bearing === 'number') ? cam.bearing : this.hkBearing(),
           pitch: (typeof cam.pitch === 'number') ? cam.pitch : this.hkPitch(),
           padding: { top: cam.paddingTop || 0, bottom: 0, left: 0, right: 0 },
@@ -331,8 +434,9 @@
       }catch(e){}
     };
     MapWrap.prototype.hkZoomBy = function(delta){
-      try{ this.gl.easeTo({ zoom: this.gl.getZoom() + delta, duration: 300, essential: true }); }catch(e){}
+      try{ var z = (this.hkUserZoom != null ? this.hkUserZoom : this.gl.getZoom()) + delta; try{ z = Math.max(this.gl.getMinZoom(), Math.min(this.gl.getMaxZoom(), z)); }catch(e2){} this.hkUserZoom = z; this.gl.easeTo({ zoom: z, duration: 300, essential: true }); }catch(e){}
     };
+        MapWrap.prototype.hkClearUserZoom = function(){ this.hkUserZoom = null; };
     MapWrap.prototype.hkBearing = function(){
       try{ return (typeof this.gl.getBearing === 'function') ? this.gl.getBearing() : 0; }catch(e){ return 0; }
     };
@@ -343,7 +447,7 @@
       var c = null;
       try{ c = this.gl.getCenter(); }catch(e){}
       if(!c) return;
-      this.hkEaseCamera({ lat: c.lat, lng: c.lng, bearing: 0, pitch: 0, duration: 500 });
+      this.hkGestureUntil = 0; this.hkEaseCamera({ lat: c.lat, lng: c.lng, bearing: 0, pitch: 0, duration: 500, force: true });
     };
 
     function TileLayer(url, opts){
@@ -434,7 +538,9 @@
     Marker.prototype._ensureGl = function(){
       if(this.glMarker || !this.map) return;
       var anchor = (this.opts.icon && this.opts.icon.html) ? 'center' : 'bottom';
-      this.glMarker = new maplibregl.Marker({ element: this.el, anchor: anchor })
+      var off = [0,0], ic = this.opts.icon;
+      if(ic && ic.iconSize && ic.iconAnchor) off = [ic.iconSize[0]/2-ic.iconAnchor[0], ic.iconSize[1]/2-ic.iconAnchor[1]];
+      this.glMarker = new maplibregl.Marker({ element: this.el, anchor: anchor, offset: off })
         .setLngLat([this.latlng.lng, this.latlng.lat])
         .addTo(this.map.gl);
     };
@@ -476,16 +582,24 @@
       }
       var now=(typeof performance!=='undefined'&&performance.now)?performance.now():Date.now();
       if(onStep) this._glideCb=onStep;
-      if(this._drFix && distM(this._drFix,to) < 0.5) return this;
-      if(this._drFix && this._drFixAt){
+      if(this._drFix && distM(this._drFix,to) < 0.5){
+        /* Repeated stopped fix: decay velocity hard and reset the
+           extrapolation clock, otherwise the van keeps driving
+           past the stop point toward fix+vel*9s. */
+        var ddt = (this._drFixAt != null) ? Math.max(0, now - this._drFixAt) : 0;
+        if(this._drVel){ var dcy = Math.exp(-ddt/450);
+          this._drVel = { lat:this._drVel.lat*dcy, lng:this._drVel.lng*dcy }; }
+        this._drFix = { lat:to.lat, lng:to.lng }; this._drFixAt = now; this._glideTo = to;
+      } else
+      if(this._drFix && this._drFixAt != null){
         var dtFix = now - this._drFixAt;
         var dFix = distM(this._drFix,to);
         if(dtFix >= 250 && dtFix <= 30000){
           var spd = dFix/(dtFix/1000); /* m/s */
           if(spd <= 45){ /* ignore GPS teleports */
             var iv = { lat:(to.lat-this._drFix.lat)/dtFix, lng:(to.lng-this._drFix.lng)/dtFix };
-            if(spd < 0.7){
-              var decay = Math.exp(-dtFix/700);
+            if(spd < 1.5){
+              var decay = Math.exp(-dtFix/500);
               this._drVel = this._drVel
                 ? { lat:this._drVel.lat*decay, lng:this._drVel.lng*decay } : iv;
             } else {
@@ -514,7 +628,7 @@
              eases down only if fixes stop arriving — continuous,
              bounded, never a sudden freeze or runaway. */
           var decayF = Math.exp(-age/9000);
-          var ext = 9000*(1-decayF);
+          var ext = Math.min(3000, 9000*(1-decayF)); /* cap invented travel past last fix */
           var want = self._drVel
             ? { lat:self._drFix.lat+self._drVel.lat*ext, lng:self._drFix.lng+self._drVel.lng*ext }
             : self._drFix;
@@ -580,6 +694,8 @@
       return this;
     };
     Marker.prototype._removeFrom = function(){
+      if(this._glideId!=null && typeof cancelAnimationFrame==='function') cancelAnimationFrame(this._glideId);
+      this._glideId=null; this._drVel=null; this._drSpringVel=null; this._glideCb=null;
       if(this.popup){ try{ this.popup.remove(); }catch(e){} this.popup = null; }
       if(this.glMarker){ try{ this.glMarker.remove(); }catch(e){} this.glMarker = null; }
       if(this.group){
@@ -1279,11 +1395,18 @@
       mapCtls.setLiveOn(true);
     }
     if(window.HKTraffic) HKTraffic.attach(map, document.getElementById('fleetMap'));
-    map.hkOnGesture = function(){
-      if(followId && !followPaused){
+    var hkResumeTimer = null;
+    map.hkOnGesture = function(evName){
+      if(hkResumeTimer){ clearTimeout(hkResumeTimer); hkResumeTimer = null; }
+      if(evName === 'dragstart' && followId && !followPaused){
         followPaused = true;
         if(mapCtls) mapCtls.setLiveOn(false);
       }
+    };
+    map.hkOnGestureEnd = function(evName){
+      if(evName === 'dragend' || !followId || followPaused) return;
+      if(hkResumeTimer) clearTimeout(hkResumeTimer);
+      hkResumeTimer = setTimeout(function(){ hkResumeTimer = null; }, 2600);
     };
     map.hkOnRotate = function(b){
       if(mapCtls) mapCtls.setBearing(b);
@@ -1534,13 +1657,13 @@
   function gmSend(token, input){
     if(!signedIn || typeof fetch !== 'function') return Promise.resolve();
     var text = (input.value || '').slice(0, 500).trim();
-    if(!text) return Promise.resolve();
-    input.value = '';
+    if(!text || input._hkSending) return Promise.resolve();
+    input._hkSending = true; input.value = '';
     chatDrafts[token] = '';
     return fetch(HK_FIREBASE_BASE + '/live/' + encodeURIComponent(token) + '/chat.json', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ from: 'gm', text: text, ts: Date.now(), lang: panelLang })
-    }).then(function(){ return refreshChats(); }).catch(function(){});
+    }).then(function(){ input._hkSending = false; return refreshChats(); }).catch(function(){ input._hkSending = false; if(!input.value){ input.value = text; chatDrafts[token] = text; } });
   }
 
   /* v2.4: customer emoji-face feedback lives at
@@ -1787,7 +1910,8 @@
           markers[p.id] = mk;
         } else {
           mk.setLatLngSmooth([p.lat, p.lng]);
-          try{ mk.setIcon(iconFor(p, conn)); }catch(e){}
+          var _sig = (p.photo||'')+'|'+(p.carNumber||'')+'|'+conn+'|'+(p.delivering?1:0);
+          if(mk._hkIconSig !== _sig){ mk._hkIconSig = _sig; try{ mk.setIcon(iconFor(p, conn)); }catch(e){} }
         }
         applyMarkerFacing(p.id);
         mk.bindPopup('<strong>' + escapeHtml(p.name || p.id) + '</strong>' +
@@ -1815,6 +1939,10 @@
     elCount.textContent = PT('connectedNow', { n: connected });
     elPins.textContent = PT('pinsToday', { n: pinsTotal });
     elMsg.textContent = lastPeople.length ? PT('updated', { t: new Date(now).toLocaleTimeString() }) : PT('nobodyYet');
+    var _ae = document.activeElement;
+    if(_ae && elList.contains(_ae) && (_ae.tagName === 'INPUT' || _ae.tagName === 'TEXTAREA')){
+      refreshChats(); return; /* office is typing: never rebuild chat DOM under focus */
+    }
     elList.innerHTML = '';
     if(!lastPeople.length){
       var empty = document.createElement('div');
