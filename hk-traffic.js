@@ -9,7 +9,7 @@
 (function () {
   'use strict';
 
-  var GOOGLE_MAPS_KEY = 'AIzaSyCA8k0jVmuoHN2sPTUbYmIpsW0FUW-dya0';
+  var GOOGLE_MAPS_KEY = '__HK_GOOGLE_MAPS_KEY__';
   var loadPromise = null;
   var authFailed = false;
   var previousAuthFailure = window.gm_authFailure;
@@ -186,6 +186,81 @@
     } catch (e) { return null; }
   }
 
+
+  /* Delivery route inside the Google map: purple polyline from the
+     live GPS dot through the delivery stops, with numbered stop
+     markers. Sits above the traffic lines, below the blue dot and
+     the tap pin; markers are not clickable so pin tap still works. */
+  function makeRouteDrawer(maps, gmap) {
+    var line = null, stopMarkers = [], lastSig = '';
+    function clean(pts) {
+      var out = [];
+      (pts || []).forEach(function (q) {
+        if (!q) return;
+        var lat = Number(q.lat), lng = Number(q.lng);
+        if (isFinite(lat) && isFinite(lng)) out.push({ lat: lat, lng: lng });
+      });
+      if (out.length > 500) {
+        var step = Math.ceil(out.length / 500), slim = [];
+        for (var i = 0; i < out.length; i += step) slim.push(out[i]);
+        if (slim[slim.length - 1] !== out[out.length - 1]) slim.push(out[out.length - 1]);
+        out = slim;
+      }
+      return out;
+    }
+    function update(route, stops, opts) {
+      opts = opts || {};
+      var pts = clean(route);
+      var sig = JSON.stringify([pts, stops || [], !!opts.fallback, opts.color || '']);
+      if (sig === lastSig) return;
+      lastSig = sig;
+      var color = opts.color || '#9333ea';
+      if (pts.length > 1) {
+        var lineOpts = {
+          path: pts, map: gmap, clickable: false, zIndex: 900,
+          strokeColor: color, strokeWeight: 6,
+          strokeOpacity: opts.fallback ? 0 : 0.95
+        };
+        if (opts.fallback) {
+          lineOpts.icons = [{ icon: { path: 'M 0,-1 0,1', strokeOpacity: 0.9,
+            strokeColor: color, scale: 4 }, offset: '0', repeat: '18px' }];
+        }
+        if (!line) line = new maps.Polyline(lineOpts);
+        else line.setOptions(lineOpts);
+        line.setMap(gmap);
+      } else if (line) line.setMap(null);
+      var list = (stops || []).filter(function (q) {
+        return q && isFinite(Number(q.lat)) && isFinite(Number(q.lng));
+      });
+      list.forEach(function (q, i) {
+        var pos = { lat: Number(q.lat), lng: Number(q.lng) };
+        var mk = stopMarkers[i];
+        var icon = {
+          path: (maps.SymbolPath && maps.SymbolPath.CIRCLE) || 0,
+          scale: 13, fillColor: q.done ? '#9ca3af' : color, fillOpacity: 1,
+          strokeColor: '#ffffff', strokeWeight: 2.5
+        };
+        var label = { text: String(q.n != null ? q.n : i + 1),
+          color: '#ffffff', fontSize: '13px', fontWeight: '800' };
+        if (!mk) {
+          mk = new maps.Marker({ map: gmap, position: pos, clickable: false,
+            zIndex: 950, icon: icon, label: label,
+            title: q.name || ('Delivery ' + label.text) });
+          stopMarkers[i] = mk;
+        } else {
+          mk.setPosition(pos); mk.setIcon(icon); mk.setLabel(label); mk.setMap(gmap);
+        }
+      });
+      for (var j = list.length; j < stopMarkers.length; j++) {
+        if (stopMarkers[j]) stopMarkers[j].setMap(null);
+      }
+      stopMarkers.length = list.length;
+    }
+    return { update: update,
+      count: function () { return stopMarkers.length; },
+      hasLine: function () { return !!line; } };
+  }
+
   /* Hand drag/pinch detector on the overlay itself, capture phase,
      so it fires before Google handles the gesture. Sync pauses the
      instant a finger lands (no fighting the drag) and latches OFF
@@ -281,6 +356,7 @@
     var gesture = { touching: false };
     var googleMovedByUser = false;
     var dot = null, dotTimer = null;
+    var routeDrawer = null, pendingRoute = null;
     var recenterBtn = document.createElement('button');
     recenterBtn.type = 'button';
     recenterBtn.className = 'hk-traffic-recenter';
@@ -388,6 +464,8 @@
           var v0 = baseView(map);
           googleState = createGoogleMap(maps, overlay, v0);
           dot = makeDot(maps, googleState.map, v0);
+          routeDrawer = makeRouteDrawer(maps, googleState.map);
+          if (pendingRoute) routeDrawer.update(pendingRoute.route, pendingRoute.stops, pendingRoute.opts);
           maps.event.addListener(googleState.map, 'dragstart', function () { setFollow(false); });
           /* zoom is never set programmatically after open, so any
              zoom change is the hand (+/- buttons, pinch, dblclick) */
@@ -408,7 +486,11 @@
     return {
       button: button,
       isVisible: function () { return visible; },
-      sync: function () { setFollow(true); centerOnDot(true); }
+      sync: function () { setFollow(true); centerOnDot(true); },
+      setRoute: function (route, stops, opts) {
+        pendingRoute = { route: route, stops: stops, opts: opts };
+        if (routeDrawer) routeDrawer.update(route, stops, opts);
+      }
     };
   }
 
@@ -443,6 +525,7 @@
         lng: Number(view && view.lng) || 55.35
       };
       var dot2 = makeDot(maps, state.map, lastPos);
+      var routeDrawer2 = makeRouteDrawer(maps, state.map);
       var recenter2 = document.createElement('button');
       recenter2.type = 'button';
       recenter2.className = 'hk-traffic-recenter';
@@ -559,7 +642,14 @@
         /* Old camera-sync messages are ignored completely. */
         if (data.type === 'hk-traffic-view') return;
         if (data.type !== 'hk-traffic-gps' &&
-            data.type !== 'hk-traffic-recenter') return;
+            data.type !== 'hk-traffic-recenter' &&
+            data.type !== 'hk-traffic-route') return;
+        /* Delivery route line + numbered stops, updated live with
+           every GPS message from the parent. */
+        if (data.route || data.stops) {
+          routeDrawer2.update(data.route, data.stops,
+            { fallback: !!data.fallback });
+        }
         var lat = Number(data.lat), lng = Number(data.lng);
         if (isFinite(lat) && isFinite(lng)) {
           lastPos = { lat: lat, lng: lng };
