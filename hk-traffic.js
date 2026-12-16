@@ -9,7 +9,7 @@
 (function () {
   'use strict';
 
-  var GOOGLE_MAPS_KEY = 'AIzaSyCA8k0jVmuoHN2sPTUbYmIpsW0FUW-dya0';
+  var GOOGLE_MAPS_KEY = '__HK_GOOGLE_MAPS_KEY__';
   var loadPromise = null;
   var authFailed = false;
   var previousAuthFailure = window.gm_authFailure;
@@ -20,14 +20,14 @@
     style.id = 'hk-traffic-css';
     style.textContent = [
       '.hk-traffic-btn{position:absolute;top:12px;inset-inline-start:12px;z-index:50;',
-      'border:none;border-radius:999px;background:#fff;color:#173a35;padding:12px 16px;min-height:44px;',
+      'border:none;border-radius:999px;background:#fff;color:#173a35;padding:8px 12px;min-height:38px;',
       'font:800 14px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;',
       'box-shadow:0 2px 10px rgba(0,0,0,.35);cursor:pointer}',
       '.hk-traffic-btn.hk-on{background:#1a73e8;color:#fff}',
       '.hk-traffic-btn:disabled{opacity:.65;cursor:wait}',
       '.hk-traffic-overlay{position:absolute;inset:0;z-index:40;display:none;background:#e8e4e6;touch-action:none;overscroll-behavior:none}',
       '.hk-traffic-open .hk-marker,.hk-traffic-open .maplibregl-marker,.hk-traffic-open .maplibregl-popup,.hk-traffic-open .hk-map-ctls,.hk-traffic-open .maplibregl-ctrl,.hk-traffic-open .map-search,.hk-traffic-open #speedPill{display:none!important}',
-      '.hk-traffic-recenter{position:absolute;right:12px;bottom:44px;z-index:50;display:none;width:48px;height:48px;border:none;border-radius:50%;background:#fff;color:#1a73e8;font-size:22px;box-shadow:0 2px 10px rgba(0,0,0,.35);cursor:pointer}',
+      '.hk-traffic-recenter{position:absolute;right:12px;bottom:44px;z-index:50;display:none;width:44px;height:44px;border:none;border-radius:50%;background:#fff;color:#1a73e8;font-size:22px;box-shadow:0 2px 10px rgba(0,0,0,.35);cursor:pointer}',
       '.hk-traffic-recenter.hk-show{display:block}',
       '.hk-traffic-overlay.hk-show{display:block}',
       '.hk-traffic-msg{position:absolute;left:12px;right:12px;bottom:12px;z-index:55;',
@@ -40,7 +40,16 @@
       '.hk-pin-card input{width:100%;box-sizing:border-box;padding:10px;border:1px solid #bbb;border-radius:9px;font-size:16px;margin:8px 0}',
       '.hk-pin-card .hk-pin-row{display:flex;gap:8px}',
       '.hk-pin-card button{flex:1;min-height:48px;border:none;border-radius:10px;font-weight:800;font-size:15px;cursor:pointer}',
-      '.hk-pin-save{background:#0b5fa5;color:#fff}.hk-pin-del{background:#1a73e8;color:#fff}.hk-pin-cancel{background:#eee;color:#333}'
+      '.hk-pin-save{background:#0b5fa5;color:#fff}.hk-pin-del{background:#1a73e8;color:#fff}.hk-pin-cancel{background:#eee;color:#333}',
+      '.hk-gvan{position:absolute;width:84px;height:45px;pointer-events:none;z-index:999;will-change:transform}',
+      '.hk-gvan-rot{width:84px;height:45px;transform-origin:50% 50%}',
+      '.hk-van-wrap{position:relative;width:84px;height:45px;line-height:1}',
+      '.hk-van-photo{position:absolute;left:18px;top:3px;width:21px;height:21px;border-radius:50%;object-fit:cover;border:1.5px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.45);background:#dfeae8}',
+      '.hk-van-plate{position:absolute;left:50%;bottom:-10px;transform:translateX(-50%);width:max-content;max-width:118px;white-space:normal;word-break:break-word;text-align:center;background:#fff;color:#111;border:1.5px solid #333;border-radius:3px;padding:1px 5px;font-size:8px;font-weight:900;letter-spacing:.3px;line-height:1.25;box-shadow:0 1px 4px rgba(0,0,0,.45)}',
+      '.hk-speed-pill{position:absolute;left:12px;bottom:12px;z-index:50;pointer-events:none;background:rgba(10,40,35,.88);color:#fff;border-radius:999px;padding:6px 13px;font:800 15px system-ui,sans-serif;box-shadow:0 2px 10px rgba(0,0,0,.35)}',
+      '.hk-gsearch{position:absolute;top:8px;left:8px;right:64px;z-index:50;display:flex;gap:6px}',
+      '.hk-gsearch input{flex:1;min-width:0;height:38px;border:none;border-radius:999px;padding:0 14px;font-size:15px;box-shadow:0 2px 10px rgba(0,0,0,.35);outline:none}',
+      '.hk-gsearch button{width:38px;height:38px;border:none;border-radius:50%;background:#fff;font-size:16px;box-shadow:0 2px 10px rgba(0,0,0,.35);cursor:pointer}'
     ].join('');
     document.head.appendChild(style);
   }
@@ -166,30 +175,92 @@
   }
 
 
-  /* Blue GPS dot: a real marker anchored to geography, so it
-     moves with the map when the hand drags/pinches — never glued
-     to screen centre. */
-  function makeDot(maps, gmap, pos) {
-    try {
-      return new maps.Marker({
-        map: gmap,
-        position: { lat: pos.lat, lng: pos.lng },
-        clickable: false,
-        zIndex: 999,
-        icon: {
-          path: (maps.SymbolPath && maps.SymbolPath.CIRCLE) || 0,
-          scale: 8,
-          fillColor: '#1a73e8', fillOpacity: 1,
-          strokeColor: '#ffffff', strokeWeight: 2.5
-        }
-      });
-    } catch (e) { return null; }
-  }
 
+
+  /* HK van marker (same van as base map: photo on glass, plate
+     number only) replacing the blue dot. One marker only, smooth
+     glide between GPS fixes, heading rotation (photo front faces
+     LEFT, so rot = heading - mapHeading + 90). */
+  var FALLBACK_VAN = '<svg width="84" height="45" viewBox="0 0 84 45"><rect x="22" y="6" width="58" height="30" rx="3" fill="#fff" stroke="#173a35" stroke-width="2"/><path d="M22 12 L8 20 L4 30 L4 36 L22 36 Z" fill="#dfeae8" stroke="#173a35" stroke-width="2"/><text x="51" y="25" font-size="11" font-weight="900" fill="#0b5fa5" text-anchor="middle">HK</text><circle cx="18" cy="38" r="5" fill="#222"/><circle cx="66" cy="38" r="5" fill="#222"/></svg>';
+  function escA(v){return String(v==null?'':v).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');}
+  function safeImgSrc(v){v=String(v||'');return /^(data:image\/|https:\/\/)/.test(v)?v:'';}
+  function vanHtml(van){
+    van=van||{};var src=safeImgSrc(van.src),photo=safeImgSrc(van.photo),car=String(van.car||'').slice(0,40);
+    return '<div class="hk-van-wrap">'+(src?'<img src="'+escA(src)+'" width="84" height="45" alt="" draggable="false" style="display:block;filter:drop-shadow(0 3px 3px rgba(15,23,42,.35))">':FALLBACK_VAN)+
+      (photo?'<img class="hk-van-photo" src="'+escA(photo)+'" alt="">':'')+
+      (car?'<span class="hk-van-plate">'+escA(car)+'</span>':'')+'</div>';
+  }
+  function makeVan(maps,gmap,pos,heading){
+    var el=document.createElement('div');el.className='hk-gvan';
+    var rot=document.createElement('div');rot.className='hk-gvan-rot';el.appendChild(rot);
+    var cur={lat:pos.lat,lng:pos.lng},target={lat:pos.lat,lng:pos.lng};
+    var curH=normalizeHeading(heading||0),targetH=curH,vanSig='',raf=null,lastT=0;
+    var overlay=new maps.OverlayView();
+    overlay.onAdd=function(){var panes=overlay.getPanes();(panes.overlayMouseTarget||panes.overlayLayer).appendChild(el);};
+    overlay.onRemove=function(){if(el.parentNode)el.parentNode.removeChild(el);};
+    overlay.draw=function(){
+      var proj=overlay.getProjection();if(!proj)return;
+      var pt=proj.fromLatLngToDivPixel(new maps.LatLng(cur.lat,cur.lng));if(!pt)return;
+      var mh=0;try{mh=(typeof gmap.getHeading==='function'&&gmap.getHeading())||0;}catch(e){}
+      el.style.transform='translate('+(pt.x-42)+'px,'+(pt.y-22)+'px)';
+      rot.style.transform='rotate('+(curH-mh+90)+'deg)';
+    };
+    overlay.setMap(gmap);
+    function step(t){
+      raf=null;var now=(typeof t==='number')?t:Date.now();
+      var dt=lastT?Math.min(100,Math.max(1,now-lastT)):16.7;lastT=now;
+      var k=1-Math.exp(-dt/280);
+      cur.lat+=(target.lat-cur.lat)*k;cur.lng+=(target.lng-cur.lng)*k;
+      var dh=((targetH-curH+540)%360)-180;curH=normalizeHeading(curH+dh*(1-Math.exp(-dt/300)));
+      overlay.draw();
+      if(Math.abs(target.lat-cur.lat)>1e-7||Math.abs(target.lng-cur.lng)>1e-7||Math.abs(dh)>0.5)
+        raf=requestAnimationFrame(step);else lastT=0;
+    }
+    function kick(){if(!raf&&typeof requestAnimationFrame==='function')raf=requestAnimationFrame(step);else overlay.draw();}
+    return {
+      setPosition:function(p){if(p&&isFinite(p.lat)&&isFinite(p.lng)){target={lat:p.lat,lng:p.lng};kick();}},
+      setHeading:function(h){if(h!=null&&isFinite(Number(h))){targetH=normalizeHeading(h);kick();}},
+      setVan:function(van){if(!van)return;var sig=JSON.stringify([van.src?'1':'',van.photo?'1':'',van.car||'',(van.src||'').length,(van.photo||'').length]);
+        if(sig===vanSig)return;vanSig=sig;rot.innerHTML=vanHtml(van);overlay.draw();},
+      redraw:function(){overlay.draw();}
+    };
+  }
+  /* Smooth speed pill, same rolling number as base map. */
+  function makeSpeedPill(parent){
+    var el=document.createElement('div');el.className='hk-speed-pill';el.textContent='0 km/h';
+    parent.appendChild(el);
+    var shown=0,target=0,raf=null,lastT=0;
+    function step(t){raf=null;var now=(typeof t==='number')?t:Date.now();
+      var dt=lastT?Math.min(100,Math.max(1,now-lastT)):16.7;lastT=now;
+      var want=shown+(target-shown)*(1-Math.exp(-dt/450));
+      var maxStep=(target>shown?45:55)*dt/1000;
+      shown+=Math.max(-maxStep,Math.min(maxStep,want-shown));
+      if(Math.abs(target-shown)<0.4)shown=target;
+      el.textContent=Math.round(shown)+' km/h';
+      if(shown!==target)raf=requestAnimationFrame(step);else lastT=0;}
+    return {set:function(kmh){if(kmh==null||!isFinite(Number(kmh)))return;target=Math.max(0,Number(kmh));
+      if(!raf)raf=requestAnimationFrame(step);},el:el};
+  }
+  /* Small search, like base map (Nominatim, free). */
+  function makeSearch(parent,onPlace){
+    var wrap=document.createElement('div');wrap.className='hk-gsearch';
+    wrap.innerHTML='<input type="search" placeholder="Search a place…" aria-label="Search a place"><button type="button" aria-label="Search">🔍</button>';
+    parent.appendChild(wrap);
+    var input=wrap.querySelector('input');
+    function go(){var q=input.value.trim();if(q.length<3)return;
+      fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q='+encodeURIComponent(q+' Dubai'))
+      .then(function(r){return r.json();}).then(function(a){
+        if(a&&a[0])onPlace(Number(a[0].lat),Number(a[0].lon));
+      }).catch(function(){});}
+    wrap.querySelector('button').addEventListener('click',go);
+    input.addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();go();}});
+    ['pointerdown','touchstart'].forEach(function(ev){wrap.addEventListener(ev,function(e){e.stopPropagation();},true);});
+    return wrap;
+  }
 
   /* Delivery route inside the Google map: purple polyline from the
      live GPS dot through the delivery stops, with numbered stop
-     markers. Sits above the traffic lines, below the blue dot and
+     markers. Sits above the traffic lines, below the van and
      the tap pin; markers are not clickable so pin tap still works. */
   function makeRouteDrawer(maps, gmap) {
     var line = null, stopMarkers = [], lastSig = '';
@@ -355,7 +426,7 @@
     var follow = true;
     var gesture = { touching: false };
     var googleMovedByUser = false;
-    var dot = null, dotTimer = null;
+    var dot = null, dotTimer = null, speedPill = null, searchEl = null;
     var routeDrawer = null, pendingRoute = null;
     var recenterBtn = document.createElement('button');
     recenterBtn.type = 'button';
@@ -375,7 +446,7 @@
     });
     watchManual(overlay, gesture, function () { setFollow(false); });
     /* Camera moves ONLY here: explicit open / ◎ recenter, or
-       follow-pan to the dot. Zoom is never touched after open. */
+       follow-pan to the van. Zoom is never touched after open. */
     var zoomGuardUntil = 0;
     function centerOnDot(zoomStreet) {
       if (!visible || !googleState) return;
@@ -394,10 +465,18 @@
         }
       } catch (e) {}
     }
+    function vanFromDom() {
+      var wrap = container.querySelector('.hk-van-wrap'); if (!wrap) return null;
+      var imgs = wrap.querySelectorAll('img'), plate = wrap.querySelector('.hk-van-plate');
+      return { src: imgs[0] ? imgs[0].src : '', photo: imgs[1] ? imgs[1].src : '',
+        car: plate ? plate.textContent.trim() : '' };
+    }
     function dotTick() {
       if (!visible || !googleState) return;
       var view = baseView(map);
-      if (dot) { try { dot.setPosition({ lat: view.lat, lng: view.lng }); } catch (e) {} }
+      if (dot) { dot.setPosition({ lat: view.lat, lng: view.lng }); dot.setHeading(view.heading); dot.setVan(vanFromDom()); }
+      if (speedPill) { var sp = container.querySelector('#speedPill');
+        if (sp) speedPill.set(parseFloat(sp.textContent)); }
       if (follow && !gesture.touching) {
         try {
           googleState.map.setCenter({ lat: view.lat, lng: view.lng });
@@ -425,6 +504,8 @@
       button.setAttribute('aria-label', button.title);
       button.setAttribute('aria-pressed', on ? 'true' : 'false');
       recenterBtn.classList.toggle('hk-show', on && !follow);
+      if (speedPill) speedPill.el.style.display = on ? '' : 'none';
+      if (searchEl) searchEl.style.display = on ? '' : 'none';
       if (on) setFollow(true); /* opening Traffic = explicit live view */
       if (on && googleState) {
         /* The overlay was display:none; let Google measure it again. */
@@ -463,7 +544,12 @@
         if (!googleState) {
           var v0 = baseView(map);
           googleState = createGoogleMap(maps, overlay, v0);
-          dot = makeDot(maps, googleState.map, v0);
+          dot = makeVan(maps, googleState.map, v0, v0.heading); dot.setVan(vanFromDom());
+          speedPill = makeSpeedPill(container);
+          searchEl = makeSearch(container, function (lat, lng) {
+            setFollow(false);
+            try { googleState.map.setCenter({ lat: lat, lng: lng }); googleState.map.setZoom(TRAFFIC_ZOOM); } catch (e) {}
+          });
           routeDrawer = makeRouteDrawer(maps, googleState.map);
           if (pendingRoute) routeDrawer.update(pendingRoute.route, pendingRoute.stops, pendingRoute.opts);
           maps.event.addListener(googleState.map, 'dragstart', function () { setFollow(false); });
@@ -515,7 +601,7 @@
       });
       /* Free-map behaviour, like the free map: this Google map
          owns its camera. Parent sends GPS position only — never
-         camera view. Follow ON pans to the dot + heading; ANY
+         camera view. Follow ON pans to the van + heading; ANY
          hand drag/pinch/zoom turns follow OFF permanently until
          the ◎ button. Zoom is never set after initial centre. */
       var follow2 = true;
@@ -524,7 +610,13 @@
         lat: Number(view && view.lat) || 25.27,
         lng: Number(view && view.lng) || 55.35
       };
-      var dot2 = makeDot(maps, state.map, lastPos);
+      var dot2 = makeVan(maps, state.map, lastPos, view && view.heading);
+      var speedPill2 = makeSpeedPill(container.parentNode);
+      makeSearch(container.parentNode, function (lat, lng) {
+        if (follow2) setFollow2(false);
+        try { state.map.setCenter({ lat: lat, lng: lng }); state.map.setZoom(TRAFFIC_ZOOM); } catch (e) {}
+        showPin(lat, lng);
+      });
       var routeDrawer2 = makeRouteDrawer(maps, state.map);
       var recenter2 = document.createElement('button');
       recenter2.type = 'button';
@@ -557,7 +649,7 @@
         setFollow2(true);
         centerOnDot2(null, true);
       });
-      /* ONE blue dot only (dot2 above). Pin is a separate RED
+      /* ONE van marker only (dot2 above). Pin is a separate RED
          marker shown HERE in the Google map with its own
          Save / Add-delivery card — tapping never leaves this
          map or returns to the old location. */
@@ -653,14 +745,16 @@
         var lat = Number(data.lat), lng = Number(data.lng);
         if (isFinite(lat) && isFinite(lng)) {
           lastPos = { lat: lat, lng: lng };
-          if (dot2) { try { dot2.setPosition(lastPos); } catch (e) {} }
+          if (dot2) { dot2.setPosition(lastPos); dot2.setHeading(data.heading); }
         }
         if (data.type === 'hk-traffic-recenter') {
           setFollow2(true);
           centerOnDot2(data.heading, true);
           return;
         }
-        /* GPS update: dot always moves; camera only in follow. */
+        if (data.van && dot2) dot2.setVan(data.van);
+        if (data.speedKmh != null) speedPill2.set(data.speedKmh);
+        /* GPS update: van always moves; camera only in follow. */
         if (follow2 && !gesture2.touching) centerOnDot2(data.heading);
       });
       return state;
