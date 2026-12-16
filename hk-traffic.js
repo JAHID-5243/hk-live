@@ -99,7 +99,7 @@
         }
       };
 
-      var script = document.createElement('script');
+      var __origConsoleError = console.error.bind(console); console.error = function () { try { var m = Array.prototype.map.call(arguments, function (a) { return (a && a.message) ? a.message : String(a); }).join(' '); if (m.indexOf('Google Maps') !== -1) { var d = document.createElement('div'); d.id = 'hk-maps-diagnostic'; d.style.cssText = 'position:fixed;left:8px;right:8px;bottom:8px;z-index:99999;background:#fff;color:#b00020;padding:12px;font:14px sans-serif;word-break:break-word'; d.textContent = m; document.body.appendChild(d); } } catch (e) {} __origConsoleError.apply(null, arguments); }; var script = document.createElement('script');
       script.async = true;
       script.defer = true;
       script.src = 'https://maps.googleapis.com/maps/api/js?key=' +
