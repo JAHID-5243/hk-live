@@ -1,8 +1,8 @@
 /* HK Google live-traffic overlay.
  *
- * Loaded by the web surfaces only. Nothing is requested from Google
- * until a person taps the Traffic button (or the driver app opens
- * the standalone traffic page). The browser key is replaced once,
+ * Loaded by the web surfaces only. Customer viewer auto-opens it
+ * on link load (autoOpen); other surfaces wait for the Traffic
+ * button (or the driver app opens the standalone traffic page). The browser key is replaced once,
  * at publish time, in the single constant below; it is restricted
  * to the hk-live website in Google Cloud.
  */
@@ -537,20 +537,8 @@
       showMessage('Google traffic is unavailable right now. The live delivery map is still working.');
     });
 
-    button.addEventListener('click', function () {
-      if (visible) {
-        /* Return to the place the person was inspecting in Google. */
-        if (googleState && googleMovedByUser) {
-          try {
-            var c = googleState.map.getCenter();
-            if (c) map.setView([c.lat(), c.lng()], clampZoom(googleState.map.getZoom()));
-          } catch (e) {}
-        }
-        googleMovedByUser = false;
-        setVisible(false);
-        return;
-      }
-
+    function openTraffic() {
+      if (visible || button.disabled) return;
       button.disabled = true;
       button.textContent = '🚦 Loading…';
       loadGoogle().then(function (maps) {
@@ -580,10 +568,28 @@
         setVisible(false);
         showMessage('Google traffic could not load. The live delivery map is still working.');
       });
+    }
+    button.addEventListener('click', function () {
+      if (visible) {
+        /* Return to the place the person was inspecting in Google. */
+        if (googleState && googleMovedByUser) {
+          try {
+            var c = googleState.map.getCenter();
+            if (c) map.setView([c.lat(), c.lng()], clampZoom(googleState.map.getZoom()));
+          } catch (e) {}
+        }
+        googleMovedByUser = false;
+        setVisible(false);
+        return;
+      }
+      openTraffic();
     });
+    /* Customer link: jam map directly on load, no tap needed. */
+    if (opts.autoOpen) setTimeout(openTraffic, 0);
 
     return {
       button: button,
+      open: openTraffic,
       isVisible: function () { return visible; },
       sync: function () { setFollow(true); centerOnDot(true); },
       setRoute: function (route, stops, opts) {
