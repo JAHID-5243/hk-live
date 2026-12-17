@@ -209,7 +209,7 @@
 </div>
 
 <script src="maplibre-gl.js"></script>
-<script src="../hk-traffic.js?v=94"></script>
+<script src="../hk-traffic.js?v=95"></script>
 <script>
   /* v2.0 MAP ENGINE (viewer + panel): MapLibre GL bundled locally
      (no CDN), the same engine + look as the driver app since v1.8.
@@ -1318,9 +1318,8 @@
   }
   function fitFleet(){
     if(!map) return;
-    var pts = lastPeople.filter(function(p){
-      return typeof p.lat === 'number' && typeof p.lng === 'number';
-    }).map(function(p){ return [p.lat, p.lng]; });
+    var pts = lastPeople.filter(function(p){ return hkCoords(p); })
+      .map(function(p){ return [p.lat, p.lng]; }); /* v9.9 everyone */
     if(pts.length === 1) map.flyTo(pts[0], 15, { duration: 0.6 });
     else if(pts.length > 1) map.fitBounds(pts, { padding: [50, 50] });
   }
@@ -1526,6 +1525,29 @@
     if(p && p.liveOn === false) return false;
     return !!(p && typeof p.ts === 'number' && (now - p.ts) <= CONNECTED_MS && (now - p.ts) >= -30000);
   }
+  /* v9.9: every driver on both maps, Live OFF/offline too.
+     Coords may be numeric strings or lastLat/lastLng; if a node
+     has none (old Live OFF write nulled them), reuse the last
+     place this panel saw for that driver (grey van there). */
+  var hkLastPlace = {};
+  try{ hkLastPlace = JSON.parse(localStorage.getItem('hkPanelLastPlace') || '{}') || {}; }catch(e){ hkLastPlace = {}; }
+  function hkCoords(p){
+    if(!p || !p.id) return false;
+    var la = (p.lat!=null ? Number(p.lat) : Number(p.lastLat));
+    var ln = (p.lng!=null ? Number(p.lng) : Number(p.lastLng));
+    if(isFinite(la) && isFinite(ln) && (la!==0 || ln!==0)){
+      p.lat = la; p.lng = ln;
+      var old = hkLastPlace[p.id];
+      if(!old || old.lat!==la || old.lng!==ln){
+        hkLastPlace[p.id] = { lat: la, lng: ln };
+        try{ localStorage.setItem('hkPanelLastPlace', JSON.stringify(hkLastPlace)); }catch(e){}
+      }
+      return true;
+    }
+    var c = hkLastPlace[p.id];
+    if(c && isFinite(Number(c.lat)) && isFinite(Number(c.lng))){ p.lat = Number(c.lat); p.lng = Number(c.lng); p._lastPlace = true; return true; }
+    return false;
+  }
   function agoText(ts, now){
     if(typeof ts !== 'number') return PT('unknown');
     var s = Math.max(0, Math.round((now - ts) / 1000));
@@ -1590,7 +1612,7 @@
       });
       mapCtls.setLiveOn(true);
     }
-    if(window.HKTraffic) HKTraffic.attach(map, document.getElementById('fleetMap'), { sharedPlaces: true, fleet: true, getFleet: function(){ var now=Date.now(); return lastPeople.filter(function(q){ return q && q.id && typeof q.lat==='number' && typeof q.lng==='number'; }).map(function(q){ return { id:q.id, lat:q.lat, lng:q.lng, heading:(personHeading[q.id]!=null?personHeading[q.id]:q.heading), online:isConnected(q,now), name:q.name||'', photo:q.photo||'', car:q.carNumber||'' }; }); }, getLive: function(){ var p=null,now=Date.now(); for(var i=0;i<lastPeople.length;i++){ var q=lastPeople[i]; if(typeof q.lat!=='number'||typeof q.lng!=='number') continue; if(followId && q.id===followId){p=q;break;} if(!p && q.delivering && isConnected(q,now)) p=q; } if(!p) for(var j=0;j<lastPeople.length;j++){ var r=lastPeople[j]; if(typeof r.lat==='number'&&typeof r.lng==='number'&&isConnected(r,now)){p=r;break;} } if(!p) for(var k=0;k<lastPeople.length;k++){ var u=lastPeople[k]; if(typeof u.lat==='number'&&typeof u.lng==='number'){p=u;break;} } return p ? {lat:p.lat,lng:p.lng,heading:(personHeading[p.id]!=null?personHeading[p.id]:p.heading),speed:p.speedKmh,van:{photo:p.photo||'',car:p.carNumber||''}} : null; } }); /* v9.2 jam van always: selected > delivering > online > any */
+    if(window.HKTraffic) HKTraffic.attach(map, document.getElementById('fleetMap'), { sharedPlaces: true, fleet: true, getFleet: function(){ var now=Date.now(); return lastPeople.filter(function(q){ return q && q.id && hkCoords(q); }).map(function(q){ return { id:q.id, lat:q.lat, lng:q.lng, heading:(personHeading[q.id]!=null?personHeading[q.id]:q.heading), online:isConnected(q,now), name:q.name||q.id, photo:q.photo||'', car:q.carNumber||'' }; }); } /* v9.9 ALL drivers incl Live OFF/offline, grey */, getLive: function(){ var p=null,now=Date.now(); for(var i=0;i<lastPeople.length;i++){ var q=lastPeople[i]; if(typeof q.lat!=='number'||typeof q.lng!=='number') continue; if(followId && q.id===followId){p=q;break;} if(!p && q.delivering && isConnected(q,now)) p=q; } if(!p) for(var j=0;j<lastPeople.length;j++){ var r=lastPeople[j]; if(typeof r.lat==='number'&&typeof r.lng==='number'&&isConnected(r,now)){p=r;break;} } if(!p) for(var k=0;k<lastPeople.length;k++){ var u=lastPeople[k]; if(typeof u.lat==='number'&&typeof u.lng==='number'){p=u;break;} } return p ? {lat:p.lat,lng:p.lng,heading:(personHeading[p.id]!=null?personHeading[p.id]:p.heading),speed:p.speedKmh,van:{photo:p.photo||'',car:p.carNumber||''}} : null; } }); /* v9.2 jam van always: selected > delivering > online > any */
     /* v8.4 shared customer places: orange stars on panel map */
     (function(){ var sharedMk={}; function loadShared(){
       fetch(HK_FIREBASE_BASE + '/live/hk-shared-places-v1.json').then(function(r){return r.ok?r.json():null;})
@@ -2132,6 +2154,7 @@
       pinsTotal += (typeof p.pinnedToday === 'number') ? p.pinnedToday : 0;
       var conn = isConnected(p, now);
       if(conn) connected++;
+      hkCoords(p); /* v9.9 Live OFF/offline grey van at last place */
       if(typeof p.lat === 'number' && typeof p.lng === 'number' && map){
         seen[p.id] = true;
         var st = statusOf(p, now);
