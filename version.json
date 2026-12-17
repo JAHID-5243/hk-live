@@ -1,6 +1,6 @@
 {
-  "versionCode": 88,
-  "versionName": "9.9",
-  "apkUrl": "https://github.com/JAHID-5243/hk_cosmetics/releases/download/v9.9/hk_cosmetics_v1.apk",
-  "notes": "HK v9.9 GM panel jam map shows all drivers incl Live OFF/offline grey at last place"
+  "versionCode": 89,
+  "versionName": "10.0",
+  "apkUrl": "https://github.com/JAHID-5243/hk_cosmetics/releases/download/v10.0/hk_cosmetics_v1.apk",
+  "notes": "HK v10.0 Google Places name search with address, free sources fallback"
 }
