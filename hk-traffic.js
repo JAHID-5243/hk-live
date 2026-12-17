@@ -324,8 +324,7 @@
      often missing from one free index, so search Nominatim +
      Photon + Overpass name index together, UAE only, biased to
      here, merged/deduped, shown as a tappable list. Known HK
-     customer places seed the list. No Google Places (not enabled,
-     would cost). v7.6: tap result -> place shown zoomed (ring +
+     customer places seed the list. Google Places added v10.0. v7.6: tap result -> place shown zoomed (ring +
      name), NO pin by itself; pin drops only when the driver taps
      the map himself -> Add delivery = route. */
   var HK_KNOWN_PLACES=[
@@ -346,8 +345,7 @@
      arrives, never waiting for the slowest (that was the stuck
      "Searching…": Promise.all + 9-12s Overpass). Superseded
      searches are aborted, every source has a short hard
-     timeout, whole search caps at 6.5s. No Google Places
-     (not enabled, would cost). */
+     timeout, whole search caps at 6.5s. Google Places added v10.0. */
   var HK_SEARCH_CACHE={}, HK_SEARCH_CTLS=[];
   function hkFetchJson(url,opts,ms){opts=opts||{};var ctl=null,timer=null;
     if(typeof AbortController!=='undefined'){ctl=new AbortController();opts.signal=ctl.signal;
@@ -411,7 +409,7 @@
     out.forEach(function(p){if(!isFinite(p.lat)||!isFinite(p.lng))return;
       if(p.lat<22.4||p.lat>26.6||p.lng<51||p.lng>56.6)return;
       var n=hkNorm(p.name);
-      p.score=(p.shared?200:0)+(p.known?100:0)+(p.recent?60:0)
+      p.score=(p.shared?200:0)+(p.known?100:0)+(p.google?90:0)+(p.recent?60:0)
         +(phrase&&n.indexOf(phrase)===0?50:(phrase&&n.indexOf(phrase)>=0?30:0))
         +core.reduce(function(s,w){return s+(n.indexOf(w)===0?25:(n.indexOf(w)>=0?15:0));},0)
         -Math.min(40,hkDistKm(bias,p)/10);
@@ -419,6 +417,33 @@
       seen.push(p);res.push(p);});
     res.sort(function(a,b){return b.score-a.score;});
     return res.slice(0,8);}
+  /* v10.0 Google Places (New) Text Search: shop name -> address
+     + exact place, like Google Maps. ONLY addition; free sources
+     below stay as fallback if Places is off/quota-full/fails.
+     Client guard: >=3 chars (caller), cache above, max 200/day
+     on this device. Real hard cap = Google Cloud quota. */
+  function hkGooglePlaces(q,bias){
+    if(!keyReady()||typeof fetch!=='function')return Promise.resolve([]);
+    try{var day=new Date().toISOString().slice(0,10);
+      var used=JSON.parse(localStorage.getItem('hk_places_day')||'{}');
+      if(used.day!==day)used={day:day,n:0};
+      if(used.n>=200)return Promise.resolve([]);
+      used.n++;localStorage.setItem('hk_places_day',JSON.stringify(used));}catch(e){}
+    var body={textQuery:q,regionCode:'AE',languageCode:'en',pageSize:8,
+      locationBias:bias?{circle:{center:{latitude:bias.lat,longitude:bias.lng},radius:50000}}
+        :{rectangle:{low:{latitude:22.4,longitude:51.0},high:{latitude:26.6,longitude:56.6}}}};
+    return hkFetchJson('https://places.googleapis.com/v1/places:searchText',{
+      method:'POST',headers:{'Content-Type':'application/json',
+        'X-Goog-Api-Key':GOOGLE_MAPS_KEY,
+        'X-Goog-FieldMask':'places.id,places.displayName,places.formattedAddress,places.location'},
+      body:JSON.stringify(body)},4000)
+      .then(function(j){return ((j&&j.places)||[]).map(function(pl){
+        return {name:(pl.displayName&&pl.displayName.text)||q,
+          sub:((pl.formattedAddress||'UAE')+' · Google'),
+          lat:Number(pl.location&&pl.location.latitude),
+          lng:Number(pl.location&&pl.location.longitude),google:1};});})
+      .catch(function(){return [];});
+  }
   function hkSearchPlaces(q,bias,onPartial){
     HK_SEARCH_CTLS.forEach(function(c){try{c.abort();}catch(e){}});HK_SEARCH_CTLS=[];
     var core=hkCore(q),out=[],done=false,lastSig='';
@@ -452,6 +477,10 @@
         out.push({name:p.name||[p.street,p.city].filter(Boolean).join(', ')||q,sub:sub,lat:Number(c[1]),lng:Number(c[0])});});
         emit(false);})
       .catch(function(){}));
+    if(q.length>=3){
+      jobs.push(hkGooglePlaces(q,bias).then(function(a){
+        a.forEach(function(p){out.push(p);});emit(false);}));
+    }
     if(q.length>=3){
       var vb=bias?('&viewbox='+(bias.lng-0.6)+','+(bias.lat+0.45)+','+(bias.lng+0.6)+','+(bias.lat-0.45)+'&bounded=0'):'';
       jobs.push(hkFetchJson('https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=ae&limit=6&addressdetails=1&dedupe=1&q='+
@@ -1637,5 +1666,5 @@
     return container.__hkStandalone;
   }
 
-  window.HKTraffic = { attach: attach, standalone: standalone };
+  window.HKTraffic = { attach: attach, standalone: standalone, placesSearch: hkGooglePlaces };
 })();
