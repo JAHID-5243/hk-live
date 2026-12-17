@@ -168,7 +168,7 @@
 </div>
 
 <script src="maplibre-gl.js"></script>
-<script src="hk-traffic.js?v=77"></script>
+<script src="hk-traffic.js?v=78"></script>
 <script>
   /* v2.0 MAP ENGINE (viewer + panel): MapLibre GL bundled locally
      (no CDN), the same engine + look as the driver app since v1.8.
@@ -2177,16 +2177,14 @@
         try{ map.fitBounds([[dLat, dLng], [destPos.lat, destPos.lng]], { padding: [40, 40] }); }
         catch(e){ map.setView([dLat, dLng], 14); }
       } else map.setView([dLat, dLng], 15);
-    } else if(!followTruck && lastManualAt && Date.now() - lastManualAt > 8000 && map.gl){
-      var _pt=null,_near=false;
-      try{ _pt=map.gl.project([dLng,dLat]); var _c=map.gl.getContainer();
-        _near=_pt.x<_c.clientWidth*0.15||_pt.x>_c.clientWidth*0.85||_pt.y<_c.clientHeight*0.15||_pt.y>_c.clientHeight*0.85; }catch(e){}
-      if(_near){ followTruck=true; lastManualAt=0; map.hkFollowOff=false; map.hkGestureUntil=0;
+    } else if(!followTruck && lastManualAt && Date.now() - lastManualAt > 4000 && map.gl){
+      /* v8.2: resume 4s after hand release, edge or not */
+      { followTruck=true; lastManualAt=0; map.hkFollowOff=false; map.hkGestureUntil=0; map.hkGestureActive=false; map.hkGestureTypes={};
         if(mapCtls) mapCtls.setLiveOn(true);
         lastFollowPos={lat:dLat,lng:dLng};
         map.hkEaseCamera({lat:dLat,lng:dLng,duration:700,linear:true,force:true}); }
     }
-    if(mapFitted && followTruck && (!lastFollowPos || distM(dPos, lastFollowPos) > 20)){
+    if(mapFitted && followTruck && (!lastFollowPos || distM(dPos, lastFollowPos) > 5)){
       /* Follow the truck (north-up unless the customer rotated the
          map — his bearing/pitch are kept). */
       lastFollowPos = { lat: dLat, lng: dLng };

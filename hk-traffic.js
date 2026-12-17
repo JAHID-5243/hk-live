@@ -916,8 +916,8 @@
     });
     document.addEventListener('fullscreenchange', function(){ if(!document.fullscreenElement) container.classList.remove('hk-full'); setFollow(true); setTimeout(function(){ try{ if(googleState) window.google.maps.event.trigger(googleState.map,'resize'); }catch(e){} centerOnDot(false); },80); });
     function setFollow(on) {
+      if (!on) { googleMovedByUser = true; lastManualAt = Date.now(); } /* v8.2: was after follow=on, never recorded */
       follow = on;
-      if (!on && follow) { googleMovedByUser = true; lastManualAt = Date.now(); }
       if (on && googleState) {
         try { var c0 = googleState.map.getCenter(); camCur = c0 ? { lat: c0.lat(), lng: c0.lng() } : null; } catch (e) { camCur = null; }
       }
@@ -984,8 +984,14 @@
          van has left the screen with no hand on the map for 15s,
          come back to the van — it must never just disappear.
          Panel/warehouse inspecting the fleet: never yanked. */
-      if (!follow && !gesture.touching && !searchPlace &&
-          Date.now() - lastManualAt > 8000 && vanOffScreen(googleState.map, view)) {
+      if (gesture.touching) lastManualAt = Date.now();
+      /* v8.2: hand pause is brief everywhere - 4s after release
+         follow resumes by itself (12s if inspecting a search
+         place), so the map moves behind and van never disappears. */
+      if (!follow && !gesture.touching &&
+          ((!searchPlace && Date.now() - lastManualAt > 4000) ||
+           Date.now() - lastManualAt > 12000)) {
+        searchPlace = null; if (searchHi) searchHi.clear();
         setFollow(true);
       }
     }
@@ -1194,8 +1200,8 @@
       recenter2.setAttribute('aria-label', 'Back to live position');
       ctlStack2.insertBefore(recenter2, fsBtn2); /* serial: layers/recenter/fs/X, 12px gaps */
       function setFollow2(on) {
+        if (!on) lastManualAt2 = Date.now(); /* v8.2 order bug fix */
         follow2 = on;
-        if (!on && follow2) lastManualAt2 = Date.now();
         if (on) {
           try { var c0 = state.map.getCenter(); camCur2 = c0 ? { lat: c0.lat(), lng: c0.lng() } : null; } catch (e) { camCur2 = null; }
           follower2.setActive(true);
@@ -1361,8 +1367,14 @@
            the van has left the screen with no hand on the map for
            15s and no pin card open, come back to the van — while
            driving it must never just disappear. ◎ resumes sooner. */
-        if (!follow2 && !gesture2.touching && !pinPos && !searchPlace2 &&
-            Date.now() - lastManualAt2 > 5000 && vanOffScreen(state.map, lastPos)) {
+        if (gesture2.touching) lastManualAt2 = Date.now();
+        /* v8.2: 4s after finger release follow resumes itself
+           (pin card open = only pause; search place 12s). Map
+           moves behind, van centred, never disappears. */
+        if (!follow2 && !gesture2.touching && !pinPos &&
+            ((!searchPlace2 && Date.now() - lastManualAt2 > 4000) ||
+             Date.now() - lastManualAt2 > 12000)) {
+          searchPlace2 = null; searchHi2.clear();
           setFollow2(true);
         }
       });
