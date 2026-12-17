@@ -203,7 +203,10 @@
       var saved = localStorage.getItem('hkGoogleMapType');
       if (saved === 'satellite') { gmap.setMapTypeId('hybrid'); state.mapType = saved; }
       else if (saved === 'terrain') { gmap.setMapTypeId('terrain'); state.mapType = saved; }
-      if (localStorage.getItem('hkGoogleTraffic') === '0') { traffic.setMap(null); state.trafficOn = false; }
+      /* v8.9: jam red/green lines ALWAYS on when this map opens.
+         A saved '0' from an old layers tap hid them forever. */
+      traffic.setMap(gmap); state.trafficOn = true;
+      try { localStorage.removeItem('hkGoogleTraffic'); } catch (e2) {}
       if (localStorage.getItem('hkGoogleBuildings') === '1') {
         state.buildings = true; if (gmap.setTilt) gmap.setTilt(45);
       }
@@ -602,7 +605,8 @@
           } else if (t === 'traffic') {
             state.trafficOn = !state.trafficOn;
             state.traffic.setMap(state.trafficOn ? g : null);
-            save('hkGoogleTraffic', state.trafficOn ? '1' : '0');
+            /* v8.9: off is this-session only; reopening = jam on */
+            try { localStorage.removeItem('hkGoogleTraffic'); } catch (e3) {}
           } else if (t === 'buildings') {
             state.buildings = !state.buildings;
             if (g.setTilt) g.setTilt(state.buildings ? 45 : 0);
@@ -1054,10 +1058,17 @@
          the iframe, follow keeps the van centred on every tick. */
       if (follow && !gesture.touching) {
         try {
+          /* v8.9 Google-like: jam lines on, street zoom (at city
+             zoom the map looks stuck), van never off centre. */
+          if (googleState.trafficOn && googleState.traffic &&
+              googleState.traffic.getMap() !== googleState.map)
+            googleState.traffic.setMap(googleState.map);
+          if (googleState.map.getZoom() < 14)
+            googleState.map.setZoom(TRAFFIC_ZOOM);
           var cc = googleState.map.getCenter();
           var dy = (view.lat - cc.lat()) * 111320;
           var dx = (view.lng - cc.lng()) * 111320 * Math.cos(view.lat * Math.PI / 180);
-          if (Math.hypot(dx, dy) > 60) {
+          if (Math.hypot(dx, dy) > 25) {
             camCur = { lat: view.lat, lng: view.lng };
             googleState.map.setCenter(camCur);
           }
@@ -1456,10 +1467,15 @@
           setFollow2(true);
         if (follow2 && !gesture2.touching) {
           try {
+            /* v8.9 Google-like: jam lines on, street zoom, centred */
+            if (state.trafficOn && state.traffic &&
+                state.traffic.getMap() !== state.map)
+              state.traffic.setMap(state.map);
+            if (state.map.getZoom() < 14) state.map.setZoom(TRAFFIC_ZOOM);
             var cc2 = state.map.getCenter();
             var dy2 = (lastPos.lat - cc2.lat()) * 111320;
             var dx2 = (lastPos.lng - cc2.lng()) * 111320 * Math.cos(lastPos.lat * Math.PI / 180);
-            if (Math.hypot(dx2, dy2) > 60) {
+            if (Math.hypot(dx2, dy2) > 25) {
               camCur2 = { lat: lastPos.lat, lng: lastPos.lng };
               state.map.setCenter(camCur2);
             }
