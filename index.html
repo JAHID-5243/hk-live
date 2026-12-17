@@ -168,7 +168,7 @@
 </div>
 
 <script src="maplibre-gl.js"></script>
-<script src="hk-traffic.js?v=75"></script>
+<script src="hk-traffic.js?v=76"></script>
 <script>
   /* v2.0 MAP ENGINE (viewer + panel): MapLibre GL bundled locally
      (no CDN), the same engine + look as the driver app since v1.8.
@@ -1406,7 +1406,7 @@
   function renderSpeed(node){
     if(!el.speed) return;
     if(!node || typeof node.speedKmh !== 'number'){ el.speed.textContent = ''; vSpeedTarget = null; return; }
-    vSpeedTarget = Math.max(0, node.speedKmh);
+    vSpeedTarget = Math.min(160, Math.max(0, node.speedKmh)); if(vSpeedTarget < 3) vSpeedTarget = 0;
     if(vSpeedRaf) return;
     var step = function(t){
       vSpeedRaf = null;

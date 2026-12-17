@@ -285,7 +285,7 @@
       if(Math.abs(target-shown)<0.4)shown=target;
       el.textContent=Math.round(shown)+' km/h';
       if(shown!==target)raf=requestAnimationFrame(step);else lastT=0;}
-    return {set:function(kmh){if(kmh==null||!isFinite(Number(kmh)))return;target=Math.max(0,Number(kmh));
+    return {set:function(kmh){if(kmh==null||!isFinite(Number(kmh)))return;target=Math.min(160,Math.max(0,Number(kmh)));if(target<3){target=0;shown=0;el.textContent='0 km/h';} /* v8.0 sane speed */
       if(!raf)raf=requestAnimationFrame(step);},el:el};
   }
 
@@ -714,6 +714,14 @@
             else { vel = { lat: 0, lng: 0 }; }
           }
         }
+        /* v8.0: single teleport fix (>180 km/h implied) does not
+           move the van; a second consistent fix confirms it. */
+        if (target && lastFixT && (now - lastFixT) < 30000 &&
+            distM(p, target) / Math.max(0.2, (now - lastFixT) / 1000) > 50 &&
+            !(this._suspect && distM(p, this._suspect) < 80)) {
+          this._suspect = { lat: p.lat, lng: p.lng }; kick(); return;
+        }
+        this._suspect = null;
         target = { lat: p.lat, lng: p.lng };
         /* Standing still: GPS heading jitters — keep map steady. */
         if (heading != null && isFinite(Number(heading)) &&
