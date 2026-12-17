@@ -168,7 +168,7 @@
 </div>
 
 <script src="maplibre-gl.js"></script>
-<script src="hk-traffic.js?v=76"></script>
+<script src="hk-traffic.js?v=77"></script>
 <script>
   /* v2.0 MAP ENGINE (viewer + panel): MapLibre GL bundled locally
      (no CDN), the same engine + look as the driver app since v1.8.
@@ -194,6 +194,15 @@
           this.hkGestureTypes = {}; this.hkUserZoom = null; /* pinch/button zoom the user chose: follow must never restore the old zoom */  /* user drag/zoom/rotate/pitch */
           this.hkFollowOff = false; this._hkManualNotified = false; /* hand drag/pinch: follow OFF until Live/recenter tap */
           this.hkManualGesture = function(evName){
+            /* v8.1: pinch/button zoom keeps follow - van stays centred
+               at the zoom the hand chose. Only drag/rotate/pitch pause. */
+            if(evName === 'zoomstart'){
+              this.hkGestureActive = true; this.hkGestureUntil = Date.now() + 600;
+              if(this._hkGestureWatchdog) clearTimeout(this._hkGestureWatchdog);
+              var selfZ = this;
+              this._hkGestureWatchdog = setTimeout(function(){ selfZ.hkGestureTypes={}; selfZ.hkGestureActive=false; selfZ.hkGestureUntil=0; }, 3000);
+              return;
+            }
             this.hkFollowOff = true;
             this.hkGestureActive = true;
             this.hkGestureUntil = Date.now() + 4000;
@@ -331,7 +340,7 @@
             try{ self.hkUserZoom = self.gl.getZoom(); }catch(err){}
             self.hkGestureActive = Object.keys(self.hkGestureTypes).length > 0;
                 if(!self.hkGestureActive) self._hkManualNotified = false;
-            self.hkGestureUntil = Date.now() + 2500;
+            self.hkGestureUntil = Date.now() + 300; /* v8.1: camera resumes promptly */
             if(typeof self.hkOnGestureEnd === 'function'){
               try{ self.hkOnGestureEnd(evName); }catch(err){}
             }
@@ -1725,7 +1734,7 @@
      brings the camera back. Heading comes from the node when the
      app publishes it, else from the truck's own movement (old app
      versions), and is kept while stopped so the front never spins. */
-  var mapCtls = null, followTruck = true, truckHeading = null, lastTruckPos = null, lastFollowPos = null;
+  var mapCtls = null, followTruck = true, truckHeading = null, lastTruckPos = null, lastFollowPos = null, lastManualAt = 0;
   function applyTruckFacing(){
     if(driverMk && truckHeading != null && map)
       driverMk.setRotation(truckHeading - map.hkBearing() + 90); /* +90 legacy; nose=top-down up */
@@ -1815,10 +1824,11 @@
       /* ANY hand drag/pinch/rotate/pitch: follow OFF until the
          blue Live button is tapped. GPS never recenters. */
       if(hkResumeTimer){ clearTimeout(hkResumeTimer); hkResumeTimer = null; }
-      if(followTruck){ followTruck = false; if(mapCtls) mapCtls.setLiveOn(false); }
+      if(followTruck){ followTruck = false; lastManualAt = Date.now(); if(mapCtls) mapCtls.setLiveOn(false); }
     };
     map.hkOnGestureEnd = function(evName){
-      /* No auto-resume: pinch zoom stays, centre stays. */
+      /* v8.1: hand pause is brief; render() resumes follow at edge */
+      lastManualAt = Date.now();
     };
     map.hkOnRotate = function(b){
       if(mapCtls) mapCtls.setBearing(b);
@@ -2167,7 +2177,16 @@
         try{ map.fitBounds([[dLat, dLng], [destPos.lat, destPos.lng]], { padding: [40, 40] }); }
         catch(e){ map.setView([dLat, dLng], 14); }
       } else map.setView([dLat, dLng], 15);
-    } else if(followTruck && (!lastFollowPos || distM(dPos, lastFollowPos) > 20)){
+    } else if(!followTruck && lastManualAt && Date.now() - lastManualAt > 8000 && map.gl){
+      var _pt=null,_near=false;
+      try{ _pt=map.gl.project([dLng,dLat]); var _c=map.gl.getContainer();
+        _near=_pt.x<_c.clientWidth*0.15||_pt.x>_c.clientWidth*0.85||_pt.y<_c.clientHeight*0.15||_pt.y>_c.clientHeight*0.85; }catch(e){}
+      if(_near){ followTruck=true; lastManualAt=0; map.hkFollowOff=false; map.hkGestureUntil=0;
+        if(mapCtls) mapCtls.setLiveOn(true);
+        lastFollowPos={lat:dLat,lng:dLng};
+        map.hkEaseCamera({lat:dLat,lng:dLng,duration:700,linear:true,force:true}); }
+    }
+    if(mapFitted && followTruck && (!lastFollowPos || distM(dPos, lastFollowPos) > 20)){
       /* Follow the truck (north-up unless the customer rotated the
          map — his bearing/pitch are kept). */
       lastFollowPos = { lat: dLat, lng: dLng };
