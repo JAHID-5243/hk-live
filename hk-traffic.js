@@ -313,48 +313,100 @@
   function hkDistKm(a,b){if(!a||!b)return 9999;var R=6371,dLa=(b.lat-a.lat)*Math.PI/180,dLo=(b.lng-a.lng)*Math.PI/180;
     var h=Math.sin(dLa/2)*Math.sin(dLa/2)+Math.cos(a.lat*Math.PI/180)*Math.cos(b.lat*Math.PI/180)*Math.sin(dLo/2)*Math.sin(dLo/2);
     return 2*R*Math.asin(Math.sqrt(h));}
-  function hkFetchJson(url,opts){opts=opts||{};
-    if(typeof AbortController!=='undefined'){var c=new AbortController();opts.signal=c.signal;
-      setTimeout(function(){try{c.abort();}catch(e){}},9000);}
-    return fetch(url,opts).then(function(r){if(!r.ok)throw new Error('http');return r.json();});}
-  function hkSearchPlaces(q,bias){
-    var core=hkCore(q), out=[];
+  /* v7.5 Google-style instant search: suggestions while typing.
+     Local (known + recent + cache) shows at once, Photon (built
+     for autocomplete) lands first, Nominatim + Overpass shop
+     index stream in after — results render as each source
+     arrives, never waiting for the slowest (that was the stuck
+     "Searching…": Promise.all + 9-12s Overpass). Superseded
+     searches are aborted, every source has a short hard
+     timeout, whole search caps at 6.5s. No Google Places
+     (not enabled, would cost). */
+  var HK_SEARCH_CACHE={}, HK_SEARCH_CTLS=[];
+  function hkFetchJson(url,opts,ms){opts=opts||{};var ctl=null,timer=null;
+    if(typeof AbortController!=='undefined'){ctl=new AbortController();opts.signal=ctl.signal;
+      HK_SEARCH_CTLS.push(ctl);
+      timer=setTimeout(function(){try{ctl.abort();}catch(e){}},ms||3000);}
+    return fetch(url,opts).then(function(r){if(timer)clearTimeout(timer);
+        if(!r.ok)throw new Error('http');return r.json();},
+      function(e){if(timer)clearTimeout(timer);throw e;});}
+  function hkRecentPlaces(){try{var a=JSON.parse(localStorage.getItem('hk_recent_places')||'[]');
+    return Array.isArray(a)?a:[];}catch(e){return[];}}
+  function hkSaveRecentPlace(p){if(!p||!isFinite(p.lat)||!isFinite(p.lng))return;
+    try{var a=hkRecentPlaces().filter(function(x){return hkNorm(x.name)!==hkNorm(p.name);});
+      a.unshift({name:p.name,sub:p.sub||'',lat:p.lat,lng:p.lng,recent:1});
+      localStorage.setItem('hk_recent_places',JSON.stringify(a.slice(0,8)));}catch(e){}}
+  function hkRankPlaces(out,core,bias,q){
+    var seen=[],res=[],phrase=hkNorm(q);
+    out.forEach(function(p){if(!isFinite(p.lat)||!isFinite(p.lng))return;
+      if(p.lat<22.4||p.lat>26.6||p.lng<51||p.lng>56.6)return;
+      var n=hkNorm(p.name);
+      p.score=(p.known?100:0)+(p.recent?60:0)
+        +(phrase&&n.indexOf(phrase)===0?50:(phrase&&n.indexOf(phrase)>=0?30:0))
+        +core.reduce(function(s,w){return s+(n.indexOf(w)===0?25:(n.indexOf(w)>=0?15:0));},0)
+        -Math.min(40,hkDistKm(bias,p)/10);
+      if(seen.some(function(s){return hkDistKm(s,p)<0.15&&hkNorm(s.name)===n;}))return;
+      seen.push(p);res.push(p);});
+    res.sort(function(a,b){return b.score-a.score;});
+    return res.slice(0,8);}
+  function hkSearchPlaces(q,bias,onPartial){
+    HK_SEARCH_CTLS.forEach(function(c){try{c.abort();}catch(e){}});HK_SEARCH_CTLS=[];
+    var core=hkCore(q),out=[],done=false,lastSig='';
+    function emit(final){var res=hkRankPlaces(out.slice(),core,bias,q);
+      var sig=res.map(function(x){return x.name+'@'+x.lat+','+x.lng;}).join('|');
+      if(onPartial&&(res.length||final)&&sig!==lastSig){lastSig=sig;onPartial(res,!!final);}
+      else if(onPartial&&final&&!res.length)onPartial(res,true);
+      return res;}
+    var ck=hkNorm(q),hit=HK_SEARCH_CACHE[ck];
+    if(hit&&Date.now()-hit.t<600000){if(onPartial)onPartial(hit.res,true);
+      return Promise.resolve(hit.res);}
     HK_KNOWN_PLACES.forEach(function(p){var n=hkNorm(p.name);
-      if(core.every(function(w){return n.indexOf(w)>=0;}))out.push({name:p.name,sub:p.sub,lat:p.lat,lng:p.lng,known:1});});
+      if(core.every(function(w){return n.indexOf(w)>=0;}))
+        out.push({name:p.name,sub:p.sub,lat:p.lat,lng:p.lng,known:1});});
+    hkRecentPlaces().forEach(function(p){var n=hkNorm(p.name);
+      if(core.every(function(w){return n.indexOf(w)>=0;}))
+        out.push({name:p.name,sub:p.sub,lat:p.lat,lng:p.lng,recent:1});});
+    if(out.length)emit(false);
     var jobs=[];
-    var vb=bias?('&viewbox='+(bias.lng-0.6)+','+(bias.lat+0.45)+','+(bias.lng+0.6)+','+(bias.lat-0.45)+'&bounded=0'):'';
-    jobs.push(hkFetchJson('https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=ae&limit=6&addressdetails=1&q='+encodeURIComponent(q)+vb)
-      .then(function(a){(a||[]).forEach(function(it){var parts=String(it.display_name||'').split(',');
-        out.push({name:String(it.name||parts[0]||q).trim(),sub:parts.slice(1).join(',').trim(),lat:Number(it.lat),lng:Number(it.lon)});});})
-      .catch(function(){}));
-    jobs.push(hkFetchJson('https://photon.komoot.io/api/?limit=8&lang=en&q='+encodeURIComponent(q+' UAE')+
-        (bias?('&lat='+bias.lat+'&lon='+bias.lng):''))
+    /* Photon first: purpose-built autocomplete, usually <0.5s. */
+    jobs.push(hkFetchJson('https://photon.komoot.io/api/?limit=8&lang=en&bbox=51.0,22.4,56.6,26.6&q='+
+        encodeURIComponent(q)+(bias?('&lat='+bias.lat+'&lon='+bias.lng):''),null,2500)
       .then(function(j){((j&&j.features)||[]).forEach(function(f){var p=f.properties||{},c=(f.geometry||{}).coordinates||[];
         if(p.countrycode&&p.countrycode!=='AE')return;
         var sub=[p.street,p.district,p.city,p.state].filter(Boolean).join(', ');
-        out.push({name:p.name||q,sub:sub,lat:Number(c[1]),lng:Number(c[0])});});})
+        out.push({name:p.name||[p.street,p.city].filter(Boolean).join(', ')||q,sub:sub,lat:Number(c[1]),lng:Number(c[0])});});
+        emit(false);})
       .catch(function(){}));
-    var rx=core.map(function(w){return w.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');}).join('.*');
-    var oq='[out:json][timeout:12];(node["name"~"'+rx+'",i](22.4,51.0,26.6,56.6);'+
-      'way["name"~"'+rx+'",i](22.4,51.0,26.6,56.6);relation["name"~"'+rx+'",i](22.4,51.0,26.6,56.6););out center 12;';
-    jobs.push(hkFetchJson('https://overpass-api.de/api/interpreter',{method:'POST',
-        headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'data='+encodeURIComponent(oq)})
-      .then(function(j){((j&&j.elements)||[]).forEach(function(e){var t=e.tags||{};
-        var la=e.lat!=null?e.lat:(e.center&&e.center.lat),lo=e.lon!=null?e.lon:(e.center&&e.center.lon);
-        var sub=[t['addr:street'],t['addr:suburb'],t['addr:city']].filter(Boolean).join(', ');
-        out.push({name:t.name||t['name:en']||q,sub:sub,lat:Number(la),lng:Number(lo)});});})
-      .catch(function(){}));
-    return Promise.all(jobs).then(function(){
-      var seen=[],res=[];
-      out.forEach(function(p){if(!isFinite(p.lat)||!isFinite(p.lng))return;
-        if(p.lat<22.4||p.lat>26.6||p.lng<51||p.lng>56.6)return;
-        var n=hkNorm(p.name);
-        p.score=(p.known?100:0)+core.reduce(function(s,w){return s+(n.indexOf(w)>=0?20:0);},0)
-          -Math.min(40,hkDistKm(bias,p)/10);
-        if(seen.some(function(s){return hkDistKm(s,p)<0.15&&hkNorm(s.name)===n;}))return;
-        seen.push(p);res.push(p);});
-      res.sort(function(a,b){return b.score-a.score;});
-      return res.slice(0,6);});
+    if(q.length>=3){
+      var vb=bias?('&viewbox='+(bias.lng-0.6)+','+(bias.lat+0.45)+','+(bias.lng+0.6)+','+(bias.lat-0.45)+'&bounded=0'):'';
+      jobs.push(hkFetchJson('https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=ae&limit=6&addressdetails=1&dedupe=1&q='+
+          encodeURIComponent(q)+vb,null,3500)
+        .then(function(a){(a||[]).forEach(function(it){var parts=String(it.display_name||'').split(',');
+          out.push({name:String(it.name||parts[0]||q).trim(),sub:parts.slice(1).join(',').trim(),lat:Number(it.lat),lng:Number(it.lon)});});
+          emit(false);})
+        .catch(function(){}));
+    }
+    /* Overpass shop-name index last and only for real words —
+       "b b l" style queries made it scan the whole UAE. */
+    if(q.length>=4&&core.some(function(w){return w.length>=3;})){
+      var rx=core.map(function(w){return w.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');}).join('.*');
+      var oq='[out:json][timeout:5];(node["name"~"'+rx+'",i](22.4,51.0,26.6,56.6);'+
+        'way["name"~"'+rx+'",i](22.4,51.0,26.6,56.6););out center 8;';
+      jobs.push(hkFetchJson('https://overpass-api.de/api/interpreter',{method:'POST',
+          headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'data='+encodeURIComponent(oq)},6000)
+        .then(function(j){((j&&j.elements)||[]).forEach(function(e){var t=e.tags||{};
+          var la=e.lat!=null?e.lat:(e.center&&e.center.lat),lo=e.lon!=null?e.lon:(e.center&&e.center.lon);
+          var sub=[t['addr:street'],t['addr:suburb'],t['addr:city']].filter(Boolean).join(', ');
+          out.push({name:t.name||t['name:en']||q,sub:sub,lat:Number(la),lng:Number(lo)});});
+          emit(false);})
+        .catch(function(){}));
+    }
+    var cap=new Promise(function(r){setTimeout(r,6500);});
+    return Promise.race([Promise.all(jobs),cap]).then(function(){
+      if(done)return hkRankPlaces(out.slice(),core,bias,q);done=true;
+      var res=emit(true);
+      if(res.length)HK_SEARCH_CACHE[ck]={t:Date.now(),res:res};
+      return res;});
   }
   function makeSearch(parent,onPlace,getBias){
     var wrap=document.createElement('div');wrap.className='hk-gsearch';
@@ -362,28 +414,39 @@
     parent.appendChild(wrap);
     var input=wrap.querySelector('input'),resBox=wrap.querySelector('.hk-gsearch-res'),seq=0,timer=null;
     function showMsg(t){resBox.innerHTML='';var d=document.createElement('div');d.className='hk-gsearch-msg';d.textContent=t;resBox.appendChild(d);resBox.style.display='block';}
-    function go(){var q=input.value.trim();if(q.length<3){resBox.style.display='none';return;}
-      var my=++seq;showMsg('🔍 Searching…');
+    function renderRes(res,bias){resBox.innerHTML='';
+      res.forEach(function(p){var b=document.createElement('button');b.type='button';b.className='hk-gsearch-item';
+        var t=document.createElement('span');t.className='hk-gs-t';t.textContent=(p.recent?'🕘 ':'📍 ')+p.name;
+        var s=document.createElement('span');s.className='hk-gs-s';
+        s.textContent=(bias?Math.round(hkDistKm(bias,p))+' km · ':'')+(p.sub||'UAE');
+        b.appendChild(t);b.appendChild(s);
+        b.addEventListener('click',function(){resBox.style.display='none';input.value=p.name;
+          hkSaveRecentPlace(p);
+          try{input.blur();}catch(e){} onPlace(p.lat,p.lng,p.name);});
+        resBox.appendChild(b);});
+      resBox.style.display='block';}
+    function go(){var q=input.value.trim();if(q.length<2){resBox.style.display='none';return;}
+      var my=++seq;
+      /* keep old suggestions on screen (Google-style, no flicker);
+         "Searching…" only when nothing is showing yet */
+      if(!resBox.querySelector('.hk-gsearch-item'))showMsg('🔍 Searching…');
       var bias=null;try{bias=getBias?getBias():null;}catch(e){}
-      hkSearchPlaces(q,bias).then(function(res){
+      hkSearchPlaces(q,bias,function(res,final){
         if(my!==seq)return;
-        if(!res.length){showMsg('No place found — try shop name + area, e.g. Al Manhal Abu Dhabi');return;}
-        resBox.innerHTML='';
-        res.forEach(function(p){var b=document.createElement('button');b.type='button';b.className='hk-gsearch-item';
-          var t=document.createElement('span');t.className='hk-gs-t';t.textContent='📍 '+p.name;
-          var s=document.createElement('span');s.className='hk-gs-s';
-          s.textContent=(bias?Math.round(hkDistKm(bias,p))+' km · ':'')+(p.sub||'UAE');
-          b.appendChild(t);b.appendChild(s);
-          b.addEventListener('click',function(){resBox.style.display='none';input.value=p.name;
-            try{input.blur();}catch(e){} onPlace(p.lat,p.lng,p.name);});
-          resBox.appendChild(b);});
-        resBox.style.display='block';
-      }).catch(function(){if(my===seq)showMsg('Search needs internet — tap map to drop a pin.');});}
+        if(res.length){renderRes(res,bias);return;}
+        if(final)showMsg('No place found — try shop name + area, e.g. Al Manhal Abu Dhabi');
+      }).catch(function(){if(my===seq&&!resBox.querySelector('.hk-gsearch-item'))
+        showMsg('Search needs internet — tap map to drop a pin.');});}
     wrap.querySelector('button').addEventListener('click',go);
-    input.addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();go();}});
+    input.addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();if(timer)clearTimeout(timer);go();}});
     input.addEventListener('input',function(){if(timer)clearTimeout(timer);
-      if(input.value.trim().length<3){seq++;resBox.style.display='none';return;}
-      timer=setTimeout(go,650);});
+      if(input.value.trim().length<2){seq++;resBox.style.display='none';return;}
+      timer=setTimeout(go,180);});
+    input.addEventListener('focus',function(){
+      if(input.value.trim().length>=2){go();return;}
+      var rec=hkRecentPlaces();if(!rec.length)return;
+      var bias=null;try{bias=getBias?getBias():null;}catch(e){}
+      renderRes(rec,bias);});
     ['pointerdown','touchstart'].forEach(function(ev){wrap.addEventListener(ev,function(e){e.stopPropagation();},true);});
     return wrap;
   }
