@@ -1,6 +1,6 @@
 {
-  "versionCode": 65,
-  "versionName": "7.6",
-  "apkUrl": "https://github.com/JAHID-5243/hk_cosmetics/releases/download/v7.6/hk_cosmetics_v1.apk",
-  "notes": "Search shows the place zoomed; pin drops only when you tap the map. Please update."
+  "versionCode": 66,
+  "versionName": "7.7",
+  "apkUrl": "https://github.com/JAHID-5243/hk_cosmetics/releases/download/v7.7/hk_cosmetics_v1.apk",
+  "notes": "Google Maps link opens inside HK: paste, share or copy the link and the pin falls in the app. Please update."
 }
