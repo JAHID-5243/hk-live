@@ -209,7 +209,7 @@
 </div>
 
 <script src="maplibre-gl.js"></script>
-<script src="../hk-traffic.js?v=86"></script>
+<script src="../hk-traffic.js?v=87"></script>
 <script>
   /* v2.0 MAP ENGINE (viewer + panel): MapLibre GL bundled locally
      (no CDN), the same engine + look as the driver app since v1.8.
@@ -2125,7 +2125,7 @@
         /* v8.2: resume 4s after release, edge or not - van never lost */
         { followPaused=false; followManualAt=0; map.hkFollowOff=false; map.hkGestureUntil=0; map.hkGestureActive=false; map.hkGestureTypes={};
           if(mapCtls) mapCtls.setLiveOn(true);
-          map.hkEaseCamera({lat:_fp.lat,lng:_fp.lng,duration:700,linear:true,force:true}); }
+          map.hkEaseCamera({lat:_fp.lat,lng:_fp.lng,duration:700,linear:true,force:true,bearing:(personHeading[followId]==null?map.hkBearing():personHeading[followId]),paddingTop:Math.round(((map.gl && map.gl.getContainer && map.gl.getContainer().clientHeight) || 600) * 0.44)}); } /* v9.1 lower-third */
       }
     }
     if(map && fleetFitted && followId && !followPaused){
@@ -2133,7 +2133,8 @@
       lastPeople.forEach(function(p){ if(p.id === followId) fp = p; });
       if(fp && typeof fp.lat === 'number' && typeof fp.lng === 'number'){
         var fmk = markers[followId], fpos = (fmk && fmk.getLatLng) ? fmk.getLatLng() : fp;
-        map.hkEaseCamera({ lat: fpos.lat, lng: fpos.lng, duration: 700, linear: true });
+        map.hkEaseCamera({ lat: fpos.lat, lng: fpos.lng, duration: 700, linear: true,
+          bearing: (personHeading[followId] == null ? map.hkBearing() : personHeading[followId]), paddingTop: Math.round(((map.gl && map.gl.getContainer && map.gl.getContainer().clientHeight) || 600) * 0.44) }); /* v9.1 Google nav lower-third nose-up */
       }
     }
     renderAlerts(lastPeople);
