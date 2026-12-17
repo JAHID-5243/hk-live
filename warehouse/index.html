@@ -209,7 +209,7 @@
 </div>
 
 <script src="maplibre-gl.js"></script>
-<script src="../hk-traffic.js?v=90"></script>
+<script src="../hk-traffic.js?v=91"></script>
 <script>
   /* v2.0 MAP ENGINE (viewer + panel): MapLibre GL bundled locally
      (no CDN), the same engine + look as the driver app since v1.8.
@@ -1103,7 +1103,7 @@
       pwChangeFail: 'Could not change the password — please try again.',
       unknown: 'unknown', agoS: '{n}s ago', agoM: '{n}m ago', agoH: '{n}h ago',
       lastSeen: 'Last seen {t}', deliveringTo: 'Delivering → {name}', nextStop: 'next stop',
-      liveOff: '🔴 Live OFF — off duty',
+      liveOff: '🔴 Live OFF — off duty', offlineSince: '⚫ Offline since {clock} · {t}',
       freeMoving: 'Free — moving', stopped: 'Stopped',
       pinsLine: 'Pins today: {a} · Delivered today: {b} · Left: {c}',
       fitEveryone: 'Fit everyone on the map',
@@ -1149,7 +1149,7 @@
       pwChangeFail: 'تعذّر تغيير كلمة المرور — حاول مرة أخرى.',
       unknown: 'غير معروف', agoS: 'قبل {n} ثانية', agoM: 'قبل {n} دقيقة', agoH: 'قبل {n} ساعة',
       lastSeen: 'آخر ظهور {t}', deliveringTo: 'يوصّل ← {name}', nextStop: 'المحطة التالية',
-      liveOff: '🔴 المباشر متوقف — خارج الدوام',
+      liveOff: '🔴 المباشر متوقف — خارج الدوام', offlineSince: '⚫ غير متصل منذ {clock} · {t}',
       freeMoving: 'حر — يتحرك', stopped: 'متوقف',
       pinsLine: 'دبابيس اليوم: {a} · تم توصيله اليوم: {b} · المتبقي: {c}',
       fitEveryone: 'إظهار الجميع على الخريطة',
@@ -1195,7 +1195,7 @@
       pwChangeFail: '无法修改密码 — 请重试。',
       unknown: '未知', agoS: '{n} 秒前', agoM: '{n} 分钟前', agoH: '{n} 小时前',
       lastSeen: '最后在线 {t}', deliveringTo: '正在配送 → {name}', nextStop: '下一站',
-      liveOff: '🔴 实时已关闭 — 非工作时间',
+      liveOff: '🔴 实时已关闭 — 非工作时间', offlineSince: '⚫ 离线自 {clock} · {t}',
       freeMoving: '空闲 — 移动中', stopped: '已停下',
       pinsLine: '今日图钉：{a} · 今日已送达：{b} · 剩余：{c}',
       fitEveryone: '在地图上显示所有人',
@@ -1534,9 +1534,20 @@
     if(m < 60) return PT('agoM', { n: m });
     return PT('agoH', { n: Math.round(m / 60) });
   }
+  function offlineText(p, now){ /* v9.5 offline clock time + how long ago */
+    var ts = p && p.ts;
+    if(typeof ts !== 'number') return PT('lastSeen', { t: PT('unknown') });
+    var d = new Date(ts), today = new Date(now);
+    var clock = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    if(d.getFullYear()!==today.getFullYear()||d.getMonth()!==today.getMonth()||d.getDate()!==today.getDate())
+      clock = d.toLocaleDateString([], { day:'numeric', month:'short' }) + ', ' + clock;
+    var mins = Math.max(0, Math.round((now-ts)/60000));
+    var dur = mins < 60 ? PT('agoM',{n:mins}) : (Math.floor(mins/60) + 'h ' + (mins%60) + 'm ago');
+    return PT('offlineSince', { clock: clock, t: dur });
+  }
   function statusOf(p, now){
-    if(p && p.liveOn === false) return { key: 'liveoff', text: PT('liveOff') };
-    if(!isConnected(p, now)) return { key: 'offline', text: PT('lastSeen', { t: agoText(p && p.ts, now) }) };
+    if(p && p.liveOn === false) return { key: 'liveoff', text: PT('liveOff') + ' · ' + offlineText(p, now) };
+    if(!isConnected(p, now)) return { key: 'offline', text: offlineText(p, now) };
     if(p.delivering) return { key: 'delivering', text: PT('deliveringTo', { name: p.nextName || PT('nextStop') }) };
     if(p.moving) return { key: 'free', text: PT('freeMoving') };
     return { key: 'stopped', text: PT('stopped') };
