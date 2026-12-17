@@ -331,12 +331,56 @@
     try{var a=hkRecentPlaces().filter(function(x){return hkNorm(x.name)!==hkNorm(p.name);});
       a.unshift({name:p.name,sub:p.sub||'',lat:p.lat,lng:p.lng,recent:1});
       localStorage.setItem('hk_recent_places',JSON.stringify(a.slice(0,8)));}catch(e){}}
+  /* v8.4 shared customer places in Google search + star markers.
+     Enabled only on driver standalone + GM/warehouse panels
+     (opts.sharedPlaces) — never on the customer viewer. */
+  var HK_SHARED_ON=false, HK_SHARED_CACHE=[], HK_SHARED_AT=0;
+  function hkSharedLoadT(){
+    if(!HK_SHARED_ON || typeof fetch!=='function') return;
+    if(Date.now()-HK_SHARED_AT<60000 && HK_SHARED_CACHE.length) return;
+    HK_SHARED_AT=Date.now();
+    fetch('https://hk-cosmetics-live-default-rtdb.firebaseio.com/live/hk-shared-places-v1.json')
+      .then(function(r){return r.ok?r.json():null;})
+      .then(function(j){ var list=[];
+        if(j&&typeof j==='object') Object.keys(j).forEach(function(k){var o=j[k];
+          if(o&&o.name&&isFinite(Number(o.lat))&&isFinite(Number(o.lng)))
+            list.push({id:k,name:String(o.name),lat:Number(o.lat),lng:Number(o.lng),
+              savedByName:String(o.savedByName||'')});});
+        HK_SHARED_CACHE=list;
+        try{localStorage.setItem('hk_shared_places_v1',JSON.stringify(list));}catch(e){}
+        hkSharedDrawAll();
+      }).catch(function(){
+        try{HK_SHARED_CACHE=JSON.parse(localStorage.getItem('hk_shared_places_v1')||'[]');}catch(e){}
+      });
+  }
+  try{HK_SHARED_CACHE=JSON.parse(localStorage.getItem('hk_shared_places_v1')||'[]');
+      if(!Array.isArray(HK_SHARED_CACHE))HK_SHARED_CACHE=[];}catch(e){HK_SHARED_CACHE=[];}
+  var HK_SHARED_MAPS=[];
+  function hkSharedDrawAll(){
+    HK_SHARED_MAPS.forEach(function(entry){
+      entry.markers.forEach(function(m){try{m.setMap(null);}catch(e){}});
+      entry.markers=HK_SHARED_CACHE.map(function(pl){
+        var m=new entry.maps.Marker({map:entry.gmap,position:{lat:pl.lat,lng:pl.lng},
+          zIndex:800,title:'⭐ '+pl.name,
+          label:{text:'⭐',fontSize:'22px'}});
+        var iw=new entry.maps.InfoWindow({content:'<strong>⭐ '+
+          String(pl.name).replace(/</g,'&lt;')+'</strong>'+
+          (pl.savedByName?'<br>Saved by '+String(pl.savedByName).replace(/</g,'&lt;'):'')});
+        m.addListener('click',function(){iw.open(entry.gmap,m);});
+        return m;});
+    });
+  }
+  function hkSharedRegister(maps,gmap){
+    if(!HK_SHARED_ON) return;
+    HK_SHARED_MAPS.push({maps:maps,gmap:gmap,markers:[]});
+    hkSharedLoadT(); hkSharedDrawAll();
+  }
   function hkRankPlaces(out,core,bias,q){
     var seen=[],res=[],phrase=hkNorm(q);
     out.forEach(function(p){if(!isFinite(p.lat)||!isFinite(p.lng))return;
       if(p.lat<22.4||p.lat>26.6||p.lng<51||p.lng>56.6)return;
       var n=hkNorm(p.name);
-      p.score=(p.known?100:0)+(p.recent?60:0)
+      p.score=(p.shared?200:0)+(p.known?100:0)+(p.recent?60:0)
         +(phrase&&n.indexOf(phrase)===0?50:(phrase&&n.indexOf(phrase)>=0?30:0))
         +core.reduce(function(s,w){return s+(n.indexOf(w)===0?25:(n.indexOf(w)>=0?15:0));},0)
         -Math.min(40,hkDistKm(bias,p)/10);
@@ -361,6 +405,11 @@
     hkRecentPlaces().forEach(function(p){var n=hkNorm(p.name);
       if(core.every(function(w){return n.indexOf(w)>=0;}))
         out.push({name:p.name,sub:p.sub,lat:p.lat,lng:p.lng,recent:1});});
+    if(HK_SHARED_ON){ hkSharedLoadT();
+      HK_SHARED_CACHE.forEach(function(p){var n=hkNorm(p.name);
+        if(core.every(function(w){return n.indexOf(w)>=0;}))
+          out.push({name:p.name,sub:'⭐ Shared customer'+(p.savedByName?' · saved by '+p.savedByName:''),
+            lat:p.lat,lng:p.lng,shared:1,sharedId:p.id});}); }
     if(out.length)emit(false);
     var jobs=[];
     /* Photon first: purpose-built autocomplete, usually <0.5s. */
@@ -460,7 +509,7 @@
     function showMsg(t){resBox.innerHTML='';var d=document.createElement('div');d.className='hk-gsearch-msg';d.textContent=t;resBox.appendChild(d);resBox.style.display='block';}
     function renderRes(res,bias){resBox.innerHTML='';
       res.forEach(function(p){var b=document.createElement('button');b.type='button';b.className='hk-gsearch-item';
-        var t=document.createElement('span');t.className='hk-gs-t';t.textContent=(p.recent?'🕘 ':'📍 ')+p.name;
+        var t=document.createElement('span');t.className='hk-gs-t';t.textContent=(p.shared?'⭐ ':(p.recent?'🕘 ':'📍 '))+p.name;
         var s=document.createElement('span');s.className='hk-gs-s';
         s.textContent=(bias?Math.round(hkDistKm(bias,p))+' km · ':'')+(p.sub||'UAE');
         b.appendChild(t);b.appendChild(s);
@@ -850,6 +899,7 @@
      follow-camera, chat and polling are untouched. */
   function attach(map, container, opts) {
     opts = opts || {};
+    if (opts.sharedPlaces) HK_SHARED_ON = true;
     if (!map || !container || container.querySelector('.hk-traffic-btn')) return null;
     injectCss();
     if (getComputedStyle(container).position === 'static') {
@@ -1055,6 +1105,7 @@
             if (searchHi) searchHi.show(lat, lng);
             if (name) showMessage(name);
           }, function(){ var c=googleState.map.getCenter(); return c?{lat:c.lat(),lng:c.lng()}:null; });
+          hkSharedRegister(maps, googleState.map);
           routeDrawer = makeRouteDrawer(maps, googleState.map);
           layersCtl = makeLayers(ctlStack, maps, googleState, showMessage, container);
           ctlStack.insertBefore(layersCtl.btn, recenterBtn); /* fs / layers / recenter, 12px gaps */
@@ -1107,6 +1158,7 @@
      itself is only loaded after the driver taps Traffic, so Google
      is still lazy. Its https origin satisfies the key restriction. */
   function standalone(container, view) {
+    HK_SHARED_ON = true; /* driver app traffic page */
     if (container.__hkStandalone) return container.__hkStandalone;
     injectCss();
     container.classList.add('hk-traffic-overlay', 'hk-show');
@@ -1186,6 +1238,7 @@
         message.classList.add('hk-show');
         setTimeout(function () { message.classList.remove('hk-show'); }, 6000);
       }, function(){ return lastPos; });
+      hkSharedRegister(maps, state.map);
       var routeDrawer2 = makeRouteDrawer(maps, state.map);
       var layersCtl2 = makeLayers(ctlStack2, maps, state, function (t) {
         message.textContent = t; message.classList.add('hk-show');
