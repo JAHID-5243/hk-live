@@ -1,6 +1,6 @@
 {
-  "versionCode": 87,
-  "versionName": "9.8",
-  "apkUrl": "https://github.com/JAHID-5243/hk_cosmetics/releases/download/v9.8/hk_cosmetics_v1.apk",
-  "notes": "HK v9.8 less phone heat: gentler GPS, wake lock and map timers, live/help-me unchanged"
+  "versionCode": 88,
+  "versionName": "9.9",
+  "apkUrl": "https://github.com/JAHID-5243/hk_cosmetics/releases/download/v9.9/hk_cosmetics_v1.apk",
+  "notes": "HK v9.9 GM panel jam map shows all drivers incl Live OFF/offline grey at last place"
 }
