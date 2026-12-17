@@ -209,7 +209,7 @@
 </div>
 
 <script src="maplibre-gl.js"></script>
-<script src="../hk-traffic.js?v=87"></script>
+<script src="../hk-traffic.js?v=88"></script>
 <script>
   /* v2.0 MAP ENGINE (viewer + panel): MapLibre GL bundled locally
      (no CDN), the same engine + look as the driver app since v1.8.
@@ -233,12 +233,12 @@
       this.hkOnGesture = null;
       this.hkGestureActive = false; this.hkGestureUntil = 0; this.hkOnGestureEnd = null;
           this.hkGestureTypes = {}; this.hkUserZoom = null; /* pinch/button zoom the user chose: follow must never restore the old zoom */  /* user drag/zoom/rotate/pitch */
-          this.hkFollowOff = false; this._hkManualNotified = false; /* hand drag/pinch: follow OFF until Live/recenter tap */
+          this.hkFollowOff = false; this._hkManualNotified = false; this._hkProgUntil = 0; this._hkGestureBearing = null; /* v9.2 */ /* hand drag/pinch: follow OFF until Live/recenter tap */
           this.hkManualGesture = function(evName){
             /* v8.1: pinch/button zoom keeps follow - van stays centred
                at the zoom the hand chose. Only drag/rotate/pitch pause. */
             if(evName === 'zoomstart'){
-              this.hkGestureActive = true; this.hkGestureUntil = Date.now() + 600;
+              this.hkGestureActive = true; this.hkGestureUntil = Date.now() + 1200; /* v9.2 pinch: follow ease must not fight hand */
               if(this._hkGestureWatchdog) clearTimeout(this._hkGestureWatchdog);
               var selfZ = this;
               this._hkGestureWatchdog = setTimeout(function(){ selfZ.hkGestureTypes={}; selfZ.hkGestureActive=false; selfZ.hkGestureUntil=0; }, 3000);
@@ -307,7 +307,8 @@
           tap = { id: id, x: p.x, y: p.y, at: Date.now(), moved: false, multi: false };
         }
         function move(id, p){
-          if(tap && tap.id === id && !tap.moved &&
+          if(tap && tap.multi) self.hkGestureUntil = Date.now() + 1200; /* v9.2 pinch/rotate in progress */
+              if(tap && tap.id === id && !tap.moved &&
                  (Math.abs(p.x - tap.x) > 14 || Math.abs(p.y - tap.y) > 14)){
               tap.moved = true;
               try{ self.hkManualGesture('dragstart'); }catch(err){}
@@ -352,7 +353,8 @@
       })();
       ['dragstart','zoomstart','rotatestart','pitchstart'].forEach(function(evName){
         self.gl.on(evName, function(e){
-          if(e && e.originalEvent){
+          if(e && (e.originalEvent || Date.now() > (self._hkProgUntil || 0))){ /* v9.2 touch rotate/pinch may lack originalEvent; prog camera marked */
+                if(!self.hkGestureActive) self._hkGestureBearing = self.hkBearing();
                 /* Pinch/drag wins instantly and follow stays OFF
                    until the Live/recenter button is tapped. */
                 self.hkGestureTypes[evName.replace('start','')] = true;
@@ -383,6 +385,7 @@
         });
       });
       this.gl.on('rotate', function(){
+        if(self.hkGestureActive && !self.hkFollowOff && Date.now() > (self._hkProgUntil || 0) && self._hkGestureBearing != null && Math.abs(((self.hkBearing() - self._hkGestureBearing + 540) % 360) - 180) > 4){ self.hkFollowOff = true; if(!self._hkManualNotified){ self._hkManualNotified = true; if(typeof self.hkOnGesture === 'function'){ try{ self.hkOnGesture('rotatestart'); }catch(err){} } } } /* v9.2 hand rotate: follow must not snap back */
         if(typeof self.hkOnRotate === 'function'){
           try{ self.hkOnRotate(self.hkBearing()); }catch(err){}
         }
@@ -398,13 +401,13 @@
     };
     MapWrap.prototype.setView = function(latlng, zoom){
         this.hkUserZoom = null; this.hkFollowOff = false; this._hkManualNotified = false; /* explicit jump/fit/live replaces user view */
-      try{ this.gl.jumpTo({ center: toLngLat(latlng), zoom: (zoom || 15) - 1,
+      this._hkProgUntil = Date.now() + 500; try{ this.gl.jumpTo({ center: toLngLat(latlng), zoom: (zoom || 15) - 1,
         bearing: 0, pitch: 0, padding: { top: 0, bottom: 0, left: 0, right: 0 } }); }catch(e){}
       return this;
     };
     MapWrap.prototype.flyTo = function(latlng, zoom, opts){
         this.hkUserZoom = null; this.hkFollowOff = false; this._hkManualNotified = false; /* explicit jump/fit/live replaces user view */
-      var dur = (opts && opts.duration) ? opts.duration * 1000 : 700;
+      var dur = (opts && opts.duration) ? opts.duration * 1000 : 700; this._hkProgUntil = Date.now() + dur + 400; /* v9.2 */
       try{
         if(this.loaded) this.gl.flyTo({ center: toLngLat(latlng), zoom: (zoom || 16) - 1,
           bearing: this.hkBearing(), pitch: this.hkPitch(),
@@ -430,7 +433,7 @@
       } else { west = bounds.west; east = bounds.east; south = bounds.south; north = bounds.north; }
       var pad = (opts && opts.padding) ? (Array.isArray(opts.padding) ? opts.padding[0] : opts.padding) : 40;
       try{
-        this.gl.fitBounds([[west, south], [east, north]],
+        this._hkProgUntil = Date.now() + 1100; this.gl.fitBounds([[west, south], [east, north]],
           { padding: pad, duration: 600, bearing: 0, pitch: 0, essential: true });
       }catch(e){}
       return this;
@@ -452,6 +455,7 @@
     MapWrap.prototype.hkEaseCamera = function(cam){
       if(cam.force){ this.hkFollowOff = false; this._hkManualNotified = false; this.hkGestureUntil = 0; } /* Live/recenter tap resumes follow */
           else if(this.hkFollowOff || this.hkGestureActive || Date.now() < this.hkGestureUntil) return; /* hand moved map: GPS must not recenter */
+      this._hkProgUntil = Date.now() + (cam.duration || 900) + 400; /* v9.2 */
       try{
         this.gl.easeTo({
           center: [cam.lng, cam.lat],
@@ -464,7 +468,7 @@
         });
       }catch(e){}
     };
-    MapWrap.prototype.hkZoomBy = function(delta){
+    MapWrap.prototype.hkZoomBy = function(delta){ this._hkProgUntil = Date.now() + 800; this.hkGestureUntil = Date.now() + 900; /* v9.2 +/- not fought by follow */
       try{ var z = (this.hkUserZoom != null ? this.hkUserZoom : this.gl.getZoom()) + delta; try{ z = Math.max(this.gl.getMinZoom(), Math.min(this.gl.getMaxZoom(), z)); }catch(e2){} this.hkUserZoom = z; this.gl.easeTo({ zoom: z, duration: 300, essential: true }); }catch(e){}
     };
         MapWrap.prototype.hkClearUserZoom = function(){ this.hkUserZoom = null; };
@@ -1081,7 +1085,7 @@
       signOut: 'Sign out', loading: 'Loading…', cancel: 'Cancel',
       pwCurrent: 'Current password', pwNew: 'New password (at least 6 characters)',
       pwConfirm: 'Type the new password again', pwSave: 'Save new password',
-      connectedNow: 'Connected now: {n}', pinsToday: 'Pins today: {n}',
+      connectedNow: '🟢 Online: {n} · ⚫ Offline: {o} · Total: {t}', pinsToday: 'Pins today: {n}',
       adminUid: 'Admin UID: {uid}',
       sessionExpired: 'Your session has expired — please sign in again.',
       libFail: 'The sign-in library could not be loaded — check the connection and reload this page.',
@@ -1127,7 +1131,7 @@
       signOut: 'تسجيل الخروج', loading: 'جارٍ التحميل…', cancel: 'إلغاء',
       pwCurrent: 'كلمة المرور الحالية', pwNew: 'كلمة المرور الجديدة (6 أحرف على الأقل)',
       pwConfirm: 'اكتب كلمة المرور الجديدة مرة أخرى', pwSave: 'حفظ كلمة المرور الجديدة',
-      connectedNow: 'المتصلون الآن: {n}', pinsToday: 'دبابيس اليوم: {n}',
+      connectedNow: '🟢 متصل: {n} · ⚫ غير متصل: {o} · الكل: {t}', pinsToday: 'دبابيس اليوم: {n}',
       adminUid: 'معرّف المسؤول: {uid}',
       sessionExpired: 'انتهت جلستك — يرجى تسجيل الدخول مرة أخرى.',
       libFail: 'تعذّر تحميل مكتبة تسجيل الدخول — تحقّق من الاتصال وأعد تحميل الصفحة.',
@@ -1173,7 +1177,7 @@
       signOut: '退出登录', loading: '加载中…', cancel: '取消',
       pwCurrent: '当前密码', pwNew: '新密码（至少 6 个字符）',
       pwConfirm: '再次输入新密码', pwSave: '保存新密码',
-      connectedNow: '当前在线：{n}', pinsToday: '今日图钉：{n}',
+      connectedNow: '🟢 在线：{n} · ⚫ 离线：{o} · 共：{t}', pinsToday: '今日图钉：{n}',
       adminUid: '管理员 UID：{uid}',
       sessionExpired: '您的会话已过期 — 请重新登录。',
       libFail: '登录组件无法加载 — 请检查网络并刷新页面。',
@@ -1549,12 +1553,12 @@
        salesmen / free drivers keep their emoji in a matching
        round badge. Offline = grey, as before. */
     var html;
-    if(p.delivering && window.HKMapUI) html = HKMapUI.truckIconHtml(connected ? '' : 'off', p.photo, p.carNumber);
+    if(p.role !== 'salesman' && window.HKMapUI) html = HKMapUI.truckIconHtml(connected ? '' : 'off', p.photo, p.carNumber); /* v9.2 van like app, delivering or not */
     else {
       var emoji = p.role === 'salesman' ? '🧑‍💼' : '📍';
       html = '<div class="hk-person-badge' + (connected ? '' : ' off') + '">' + emoji + '</div>';
     }
-    var sz = (p.delivering && window.HKMapUI) ? 88 : 44;
+    var sz = (p.role !== 'salesman' && window.HKMapUI) ? 88 : 44;
     return L.divIcon({ className: '', html: html, iconSize: [sz, sz], iconAnchor: [sz/2, sz/2] });
   }
   function ensureMap(){
@@ -1575,7 +1579,7 @@
       });
       mapCtls.setLiveOn(true);
     }
-    if(window.HKTraffic) HKTraffic.attach(map, document.getElementById('fleetMap'), { sharedPlaces: true, getLive: function(){ var p=null; for(var i=0;i<lastPeople.length;i++){ if(followId && lastPeople[i].id===followId){p=lastPeople[i];break;} if(!p && lastPeople[i].delivering) p=lastPeople[i]; } return p ? {lat:p.lat,lng:p.lng,heading:personHeading[p.id],speed:p.speedKmh} : null; } });
+    if(window.HKTraffic) HKTraffic.attach(map, document.getElementById('fleetMap'), { sharedPlaces: true, getLive: function(){ var p=null,now=Date.now(); for(var i=0;i<lastPeople.length;i++){ var q=lastPeople[i]; if(typeof q.lat!=='number'||typeof q.lng!=='number') continue; if(followId && q.id===followId){p=q;break;} if(!p && q.delivering && isConnected(q,now)) p=q; } if(!p) for(var j=0;j<lastPeople.length;j++){ var r=lastPeople[j]; if(typeof r.lat==='number'&&typeof r.lng==='number'&&isConnected(r,now)){p=r;break;} } if(!p) for(var k=0;k<lastPeople.length;k++){ var u=lastPeople[k]; if(typeof u.lat==='number'&&typeof u.lng==='number'){p=u;break;} } return p ? {lat:p.lat,lng:p.lng,heading:(personHeading[p.id]!=null?personHeading[p.id]:p.heading),speed:p.speedKmh,van:{photo:p.photo||'',car:p.carNumber||''}} : null; } }); /* v9.2 jam van always: selected > delivering > online > any */
     /* v8.4 shared customer places: orange stars on panel map */
     (function(){ var sharedMk={}; function loadShared(){
       fetch(HK_FIREBASE_BASE + '/live/hk-shared-places-v1.json').then(function(r){return r.ok?r.json():null;})
@@ -1609,7 +1613,8 @@
     if(!map || typeof p.lat !== 'number' || typeof p.lng !== 'number') return;
     followId = p.id; followPaused = false;
     if(mapCtls) mapCtls.setLiveOn(true);
-    try{ map.flyTo([p.lat, p.lng], 16, { duration: 0.6 }); }catch(e){ map.setView([p.lat, p.lng], 16); }
+    map.hkUserZoom = null;
+    map.hkEaseCamera({ lat:p.lat, lng:p.lng, zoom:15, force:true, forceZoom:true, duration:700, bearing:(personHeading[p.id]==null?map.hkBearing():personHeading[p.id]), paddingTop:Math.round(((map.gl && map.gl.getContainer && map.gl.getContainer().clientHeight) || 600) * 0.44) }); /* v9.2 Google style like app: van lower-third nose-up */
   }
   function removePerson(p){
     if(!signedIn || !idToken) return;
@@ -2118,7 +2123,9 @@
        follow the selected driver until the GM drags the map. */
     if(map && !fleetFitted && Object.keys(seen).length){
       fleetFitted = true;
-      fitFleet();
+      var _on = lastPeople.filter(function(p){ return isConnected(p, now) && typeof p.lat === 'number'; });
+      if(_on.length === 1 && !followId) followId = _on[0].id; /* v9.2 one online driver: follow like app */
+      else fitFleet();
     } else if(map && followId && followPaused && followManualAt && Date.now()-followManualAt>4000){
       var _fp=null; lastPeople.forEach(function(p){ if(p.id===followId) _fp=p; });
       if(_fp && typeof _fp.lat==='number' && map.gl){
@@ -2138,7 +2145,7 @@
       }
     }
     renderAlerts(lastPeople);
-    elCount.textContent = PT('connectedNow', { n: connected });
+    var _total = lastPeople.filter(function(p){ return p && p.id; }).length; elCount.textContent = PT('connectedNow', { n: connected, o: Math.max(0,_total-connected), t: _total }); /* v9.2 online+offline+total all shown */
     elPins.textContent = PT('pinsToday', { n: pinsTotal });
     elMsg.textContent = lastPeople.length ? PT('updated', { t: new Date(now).toLocaleTimeString() }) : PT('nobodyYet');
     var _ae = document.activeElement;
@@ -2167,7 +2174,7 @@
       row.className = 'person' + (conn ? '' : ' off');
       row.setAttribute('data-person-id', p.id);
       var ic = document.createElement('div'); ic.className = 'ic';
-      ic.textContent = p.delivering && conn ? '🚚' : (p.role === 'salesman' ? '🧑‍💼' : '📍');
+      ic.textContent = p.role === 'salesman' ? '🧑‍💼' : '🚚';
       var mid = document.createElement('div');
       var nm = document.createElement('div'); nm.className = 'nm'; nm.textContent = p.name || p.id;
       var meta = document.createElement('div'); meta.className = 'meta';
@@ -2213,7 +2220,7 @@
         if(obj === null && !signedIn) return; /* session expired mid-flight */
         var arr = [];
         if(obj && typeof obj === 'object'){
-          Object.keys(obj).forEach(function(k){ var p = obj[k]; if(p && typeof p === 'object'){ if(!p.id) p.id = k; arr.push(p); } });
+          Object.keys(obj).forEach(function(k){ var p = obj[k]; if(p && typeof p === 'object'){ p.id = k; arr.push(p); } }); /* v9.2 fleet key is the id: duplicate p.id hid a person/marker */
         }
         render(arr, Date.now());
       })
