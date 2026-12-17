@@ -209,7 +209,7 @@
 </div>
 
 <script src="maplibre-gl.js"></script>
-<script src="../hk-traffic.js?v=77"></script>
+<script src="../hk-traffic.js?v=78"></script>
 <script>
   /* v2.0 MAP ENGINE (viewer + panel): MapLibre GL bundled locally
      (no CDN), the same engine + look as the driver app since v1.8.
@@ -1547,7 +1547,7 @@
       }
     };
     map.hkOnGestureEnd = function(evName){
-      /* No auto-resume: centre/zoom stay where the hand left them. */
+      followManualAt = Date.now(); /* v8.2: resume clock at release */
     };
     map.hkOnRotate = function(b){
       if(mapCtls) mapCtls.setBearing(b);
@@ -2068,13 +2068,11 @@
     if(map && !fleetFitted && Object.keys(seen).length){
       fleetFitted = true;
       fitFleet();
-    } else if(map && followId && followPaused && followManualAt && Date.now()-followManualAt>8000){
+    } else if(map && followId && followPaused && followManualAt && Date.now()-followManualAt>4000){
       var _fp=null; lastPeople.forEach(function(p){ if(p.id===followId) _fp=p; });
       if(_fp && typeof _fp.lat==='number' && map.gl){
-        var _near=false;
-        try{ var _pt=map.gl.project([_fp.lng,_fp.lat]); var _c=map.gl.getContainer();
-          _near=_pt.x<_c.clientWidth*0.15||_pt.x>_c.clientWidth*0.85||_pt.y<_c.clientHeight*0.15||_pt.y>_c.clientHeight*0.85; }catch(e){}
-        if(_near){ followPaused=false; followManualAt=0; map.hkFollowOff=false; map.hkGestureUntil=0;
+        /* v8.2: resume 4s after release, edge or not - van never lost */
+        { followPaused=false; followManualAt=0; map.hkFollowOff=false; map.hkGestureUntil=0; map.hkGestureActive=false; map.hkGestureTypes={};
           if(mapCtls) mapCtls.setLiveOn(true);
           map.hkEaseCamera({lat:_fp.lat,lng:_fp.lng,duration:700,linear:true,force:true}); }
       }
@@ -2084,7 +2082,7 @@
       lastPeople.forEach(function(p){ if(p.id === followId) fp = p; });
       if(fp && typeof fp.lat === 'number' && typeof fp.lng === 'number'){
         var fmk = markers[followId], fpos = (fmk && fmk.getLatLng) ? fmk.getLatLng() : fp;
-        map.hkEaseCamera({ lat: fpos.lat, lng: fpos.lng, duration: 1600, linear: true });
+        map.hkEaseCamera({ lat: fpos.lat, lng: fpos.lng, duration: 700, linear: true });
       }
     }
     renderAlerts(lastPeople);
