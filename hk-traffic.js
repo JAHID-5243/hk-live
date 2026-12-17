@@ -170,9 +170,32 @@
     return v;
   }
   var TRAFFIC_ZOOM = 16; /* street level: traffic lines visible */
+
+  /* v9.1 Google Maps navigation style (Jahid video 2026-12-17
+     19:39): van anchored in the LOWER third pointing UP, road
+     ahead fills the top of the screen, map slides down/behind
+     the van and rotates with heading on turns so the nose
+     always points up. Camera centre = a point AHEAD of the van
+     along heading; offset sized from zoom + screen height so
+     the van sits at ~72% of screen height at any zoom. */
+  var NAV_ANCHOR_Y = 0.72;
+  function navAnchor(gmap, el, pos, heading) {
+    if (!pos || !isFinite(pos.lat) || !isFinite(pos.lng)) return pos;
+    var hPx = (el && el.clientHeight) || 600;
+    var zoom = TRAFFIC_ZOOM;
+    try { if (gmap && gmap.getZoom()) zoom = gmap.getZoom(); } catch (e) {}
+    var mpp = 156543.03392 * Math.cos(pos.lat * Math.PI / 180) / Math.pow(2, zoom);
+    var ahead = Math.min(450, (NAV_ANCHOR_Y - 0.5) * hPx * mpp);
+    var hr = normalizeHeading(heading || 0) * Math.PI / 180;
+    return {
+      lat: pos.lat + ahead * Math.cos(hr) / 111320,
+      lng: pos.lng + ahead * Math.sin(hr) /
+        (111320 * Math.max(0.2, Math.cos(pos.lat * Math.PI / 180)))
+    };
+  }
   function createGoogleMap(maps, overlay, view) {
     var options = {
-      center: { lat: view.lat, lng: view.lng },
+      center: navAnchor(null, overlay, view, view.heading), /* v9.1 lower-third van */
       zoom: TRAFFIC_ZOOM,
       heading: normalizeHeading(view.heading),
       gestureHandling: 'greedy',
@@ -802,7 +825,8 @@
         onFrame({ lat: cur.lat, lng: cur.lng }, curH); kick();
       },
       setActive: function (on) { active = !!on; if (active) kick(); },
-      current: function () { return cur; }
+      current: function () { return cur; },
+      heading: function () { return curH; } /* v9.1 smoothed heading for anchor */
     };
   }
   /* Camera lag state: camera eases toward the smoothed van pos, so
@@ -1000,10 +1024,10 @@
     function centerOnDot(zoomStreet) {
       if (!visible || !googleState) return;
       var view = liveView(map, opts);
-      camCur = { lat: view.lat, lng: view.lng };
+      camCur = navAnchor(googleState.map, overlay, view, view.heading);
       if (follower) follower.snap(view, view.heading);
       try {
-        googleState.map.setCenter({ lat: view.lat, lng: view.lng });
+        googleState.map.setCenter(camCur); /* v9.1 van lower-third, nose up */
         if (zoomStreet) {
           /* Open / ◎ recenter: street zoom 16. Guard so this
              programmatic zoom is not read as a hand zoom. */
@@ -1029,7 +1053,7 @@
       if (gesture.dragging) { camLastT = 0; return; } /* pinch/tap: never fight the hand */
       var now = Date.now();
       var dt = camLastT ? Math.min(100, Math.max(1, now - camLastT)) : 16.7; camLastT = now;
-      camCur = camStep(camCur, pos, dt); /* map glides behind, van centred */
+      camCur = camStep(camCur, navAnchor(googleState.map, overlay, pos, heading), dt); /* v9.1 map slides down/behind, van lower-third nose-up */
       try {
         googleState.map.setCenter(camCur);
         if (typeof googleState.map.setHeading === 'function') googleState.map.setHeading(heading);
@@ -1075,10 +1099,11 @@
           if (googleState.map.getZoom() < 14)
             googleState.map.setZoom(TRAFFIC_ZOOM);
           var cc = googleState.map.getCenter();
-          var dy = (view.lat - cc.lat()) * 111320;
-          var dx = (view.lng - cc.lng()) * 111320 * Math.cos(view.lat * Math.PI / 180);
+          var anch = navAnchor(googleState.map, overlay, view, follower.heading());
+          var dy = (anch.lat - cc.lat()) * 111320;
+          var dx = (anch.lng - cc.lng()) * 111320 * Math.cos(view.lat * Math.PI / 180);
           if (Math.hypot(dx, dy) > 25) {
-            camCur = { lat: view.lat, lng: view.lng };
+            camCur = anch;
             googleState.map.setCenter(camCur);
           }
         } catch (e) {}
@@ -1255,6 +1280,7 @@
         lat: Number(view && view.lat) || 25.27,
         lng: Number(view && view.lng) || 55.35
       };
+      var lastHeading2 = normalizeHeading(view && view.heading);
       var dot2 = makeVan(maps, state.map, lastPos, view && view.heading);
       var camCur2 = null, camLastT2 = 0;
       var follower2 = makeFollower(function (pos, heading) {
@@ -1263,7 +1289,8 @@
         if (gesture2.dragging) { camLastT2 = 0; return; } /* pinch/tap: never fight the hand */
         var now = Date.now();
         var dt = camLastT2 ? Math.min(100, Math.max(1, now - camLastT2)) : 16.7; camLastT2 = now;
-        camCur2 = camStep(camCur2, pos, dt); /* map glides behind, van centred */
+        lastHeading2 = heading;
+        camCur2 = camStep(camCur2, navAnchor(state.map, container, pos, heading), dt); /* v9.1 map slides down/behind, van lower-third nose-up */
         try {
           state.map.setCenter(camCur2);
           if (typeof state.map.setHeading === 'function') state.map.setHeading(heading);
@@ -1313,10 +1340,11 @@
       }
       var zoomGuard2Until = 0;
       function centerOnDot2(heading, zoomStreet) {
-        camCur2 = { lat: lastPos.lat, lng: lastPos.lng };
+        if (heading != null && isFinite(Number(heading))) lastHeading2 = normalizeHeading(heading);
+        camCur2 = navAnchor(state.map, container, lastPos, lastHeading2);
         follower2.snap(lastPos, heading);
         try {
-          state.map.setCenter({ lat: lastPos.lat, lng: lastPos.lng });
+          state.map.setCenter(camCur2); /* v9.1 van lower-third, nose up */
           if (zoomStreet) {
             zoomGuard2Until = Date.now() + 800;
             state.map.setZoom(TRAFFIC_ZOOM);
@@ -1491,10 +1519,11 @@
               state.traffic.setMap(state.map);
             if (state.map.getZoom() < 14) state.map.setZoom(TRAFFIC_ZOOM);
             var cc2 = state.map.getCenter();
-            var dy2 = (lastPos.lat - cc2.lat()) * 111320;
-            var dx2 = (lastPos.lng - cc2.lng()) * 111320 * Math.cos(lastPos.lat * Math.PI / 180);
+            var anch2 = navAnchor(state.map, container, lastPos, lastHeading2);
+            var dy2 = (anch2.lat - cc2.lat()) * 111320;
+            var dx2 = (anch2.lng - cc2.lng()) * 111320 * Math.cos(lastPos.lat * Math.PI / 180);
             if (Math.hypot(dx2, dy2) > 25) {
-              camCur2 = { lat: lastPos.lat, lng: lastPos.lng };
+              camCur2 = anch2;
               state.map.setCenter(camCur2);
             }
           } catch (e) {}
@@ -1524,8 +1553,9 @@
           } else if (follow2) {
             var cc3 = state.map.getCenter();
             if (cc3) {
-              var dy3 = (lastPos.lat - cc3.lat()) * 111320;
-              var dx3 = (lastPos.lng - cc3.lng()) * 111320 * Math.cos(lastPos.lat * Math.PI / 180);
+              var anch3 = navAnchor(state.map, container, lastPos, lastHeading2);
+              var dy3 = (anch3.lat - cc3.lat()) * 111320;
+              var dx3 = (anch3.lng - cc3.lng()) * 111320 * Math.cos(lastPos.lat * Math.PI / 180);
               if (Math.hypot(dx3, dy3) > 25) centerOnDot2(null, false);
             }
           }

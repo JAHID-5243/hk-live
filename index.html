@@ -168,7 +168,7 @@
 </div>
 
 <script src="maplibre-gl.js"></script>
-<script src="hk-traffic.js?v=86"></script>
+<script src="hk-traffic.js?v=87"></script>
 <script>
   /* v2.0 MAP ENGINE (viewer + panel): MapLibre GL bundled locally
      (no CDN), the same engine + look as the driver app since v1.8.
@@ -1825,7 +1825,8 @@
       if(map && mapFitted && followTruck && nowMs - lastCamEaseAt >= 300){
         lastCamEaseAt = nowMs;
         lastFollowPos = { lat: gp.lat, lng: gp.lng };
-        map.hkEaseCamera({ lat: gp.lat, lng: gp.lng, duration: 420, linear: true });
+        map.hkEaseCamera({ lat: gp.lat, lng: gp.lng, duration: 420, linear: true,
+          bearing: (truckHeading == null ? map.hkBearing() : truckHeading), paddingTop: Math.round(((map.gl && map.gl.getContainer && map.gl.getContainer().clientHeight) || 600) * 0.44) }); /* v9.1 Google nav lower-third nose-up */
       }
     });
   }
@@ -1852,7 +1853,8 @@
             lastFollowPos = { lat: lastTruckPos.lat, lng: lastTruckPos.lng };
             var lz = Math.max(map.gl.getZoom(), 14); map.hkUserZoom = lz; map.hkGestureUntil = 0;
             map.hkEaseCamera({ lat: lastTruckPos.lat, lng: lastTruckPos.lng,
-              zoom: lz, duration: 700, forceZoom: true, force: true }); /* explicit live-button tap */
+              zoom: lz, duration: 700, forceZoom: true, force: true,
+              bearing: (truckHeading == null ? map.hkBearing() : truckHeading), paddingTop: Math.round(((map.gl && map.gl.getContainer && map.gl.getContainer().clientHeight) || 600) * 0.44) }); /* explicit live-button tap, v9.1 lower-third */
           }
         }
       });
@@ -2222,13 +2224,14 @@
       { followTruck=true; lastManualAt=0; map.hkFollowOff=false; map.hkGestureUntil=0; map.hkGestureActive=false; map.hkGestureTypes={};
         if(mapCtls) mapCtls.setLiveOn(true);
         lastFollowPos={lat:dLat,lng:dLng};
-        map.hkEaseCamera({lat:dLat,lng:dLng,duration:700,linear:true,force:true}); }
+        map.hkEaseCamera({lat:dLat,lng:dLng,duration:700,linear:true,force:true,bearing:(truckHeading==null?map.hkBearing():truckHeading),paddingTop:Math.round(((map.gl && map.gl.getContainer && map.gl.getContainer().clientHeight) || 600) * 0.44)}); } /* v9.1 lower-third */
     }
     if(mapFitted && followTruck && (!lastFollowPos || distM(dPos, lastFollowPos) > 5)){
-      /* Follow the truck (north-up unless the customer rotated the
-         map — his bearing/pitch are kept). */
+      /* v9.1 Google nav: heading-up, van lower-third nose-up,
+         map slides down/behind like the jam map. */
       lastFollowPos = { lat: dLat, lng: dLng };
-      map.hkEaseCamera({ lat: dLat, lng: dLng, duration: 700, linear: true });
+      map.hkEaseCamera({ lat: dLat, lng: dLng, duration: 700, linear: true,
+        bearing: (truckHeading == null ? map.hkBearing() : truckHeading), paddingTop: Math.round(((map.gl && map.gl.getContainer && map.gl.getContainer().clientHeight) || 600) * 0.44) });
     }
     anchorRouteTo(dPos);
     if(destPos) maybeRoute(dPos, destPos, S, lang); else clearRoute();
