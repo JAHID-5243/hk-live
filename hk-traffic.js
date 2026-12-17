@@ -756,7 +756,12 @@
     try {
       var b = gmap.getBounds();
       if (!b || !pos) return false;
-      return !b.contains({ lat: pos.lat, lng: pos.lng });
+      if (!b.contains({ lat: pos.lat, lng: pos.lng })) return true;
+      /* v8.1: near edge counts too - resume before it disappears */
+      var ne = b.getNorthEast(), sw = b.getSouthWest();
+      var fx = (pos.lng - sw.lng()) / Math.max(1e-9, ne.lng() - sw.lng());
+      var fy = (pos.lat - sw.lat()) / Math.max(1e-9, ne.lat() - sw.lat());
+      return fx < 0.15 || fx > 0.85 || fy < 0.15 || fy > 0.85;
     } catch (e) { return false; }
   }
 
@@ -912,7 +917,7 @@
     document.addEventListener('fullscreenchange', function(){ if(!document.fullscreenElement) container.classList.remove('hk-full'); setFollow(true); setTimeout(function(){ try{ if(googleState) window.google.maps.event.trigger(googleState.map,'resize'); }catch(e){} centerOnDot(false); },80); });
     function setFollow(on) {
       follow = on;
-      if (!on) { googleMovedByUser = true; lastManualAt = Date.now(); }
+      if (!on && follow) { googleMovedByUser = true; lastManualAt = Date.now(); }
       if (on && googleState) {
         try { var c0 = googleState.map.getCenter(); camCur = c0 ? { lat: c0.lat(), lng: c0.lng() } : null; } catch (e) { camCur = null; }
       }
@@ -979,8 +984,8 @@
          van has left the screen with no hand on the map for 15s,
          come back to the van — it must never just disappear.
          Panel/warehouse inspecting the fleet: never yanked. */
-      if (!follow && opts.autoOpen && !gesture.touching && !searchPlace &&
-          Date.now() - lastManualAt > 15000 && vanOffScreen(googleState.map, view)) {
+      if (!follow && !gesture.touching && !searchPlace &&
+          Date.now() - lastManualAt > 8000 && vanOffScreen(googleState.map, view)) {
         setFollow(true);
       }
     }
@@ -1190,7 +1195,7 @@
       ctlStack2.insertBefore(recenter2, fsBtn2); /* serial: layers/recenter/fs/X, 12px gaps */
       function setFollow2(on) {
         follow2 = on;
-        if (!on) lastManualAt2 = Date.now();
+        if (!on && follow2) lastManualAt2 = Date.now();
         if (on) {
           try { var c0 = state.map.getCenter(); camCur2 = c0 ? { lat: c0.lat(), lng: c0.lng() } : null; } catch (e) { camCur2 = null; }
           follower2.setActive(true);
@@ -1357,7 +1362,7 @@
            15s and no pin card open, come back to the van — while
            driving it must never just disappear. ◎ resumes sooner. */
         if (!follow2 && !gesture2.touching && !pinPos && !searchPlace2 &&
-            Date.now() - lastManualAt2 > 15000 && vanOffScreen(state.map, lastPos)) {
+            Date.now() - lastManualAt2 > 5000 && vanOffScreen(state.map, lastPos)) {
           setFollow2(true);
         }
       });
