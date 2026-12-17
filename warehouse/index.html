@@ -209,7 +209,7 @@
 </div>
 
 <script src="maplibre-gl.js"></script>
-<script src="../hk-traffic.js?v=91"></script>
+<script src="../hk-traffic.js?v=92"></script>
 <script>
   /* v2.0 MAP ENGINE (viewer + panel): MapLibre GL bundled locally
      (no CDN), the same engine + look as the driver app since v1.8.
@@ -1627,10 +1627,38 @@
     map.hkUserZoom = null;
     map.hkEaseCamera({ lat:p.lat, lng:p.lng, zoom:15, force:true, forceZoom:true, duration:700, bearing:(personHeading[p.id]==null?map.hkBearing():personHeading[p.id]), paddingTop:Math.round(((map.gl && map.gl.getContainer && map.gl.getContainer().clientHeight) || 600) * 0.44) }); /* v9.2 Google style like app: van lower-third nose-up */
   }
+  /* v9.6 in-page confirm modal (window.confirm cannot be handled by automation) */
+  function hkConfirmRemove(label, onYes){
+    var old=document.getElementById('hkRemoveModal'); if(old) old.remove();
+    var ov=document.createElement('div'); ov.id='hkRemoveModal';
+    ov.setAttribute('role','dialog'); ov.setAttribute('aria-modal','true');
+    ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:99999;display:flex;align-items:center;justify-content:center;padding:16px;';
+    var box=document.createElement('div');
+    box.style.cssText='background:#fff;color:#111;border-radius:14px;max-width:420px;width:100%;padding:20px;box-shadow:0 10px 40px rgba(0,0,0,.35);font-family:inherit;';
+    var msg=document.createElement('p'); msg.id='hkRemoveModalMsg';
+    msg.style.cssText='margin:0 0 18px;font-size:1rem;line-height:1.45;';
+    msg.textContent=PT('removeConfirm',{name:label});
+    var row=document.createElement('div');
+    row.style.cssText='display:flex;gap:10px;justify-content:flex-end;';
+    var no=document.createElement('button'); no.type='button'; no.id='hkRemoveCancelBtn';
+    no.textContent=PT('cancel');
+    no.style.cssText='padding:10px 18px;border-radius:10px;border:1px solid #bbb;background:#f5f5f5;font-weight:700;cursor:pointer;';
+    var yes=document.createElement('button'); yes.type='button'; yes.id='hkRemoveConfirmBtn';
+    yes.textContent=PT('remove');
+    yes.style.cssText='padding:10px 18px;border-radius:10px;border:0;background:#c62828;color:#fff;font-weight:800;cursor:pointer;';
+    function close(){ ov.remove(); document.removeEventListener('keydown',onKey,true); }
+    function onKey(e){ if(e.key==='Escape'){ e.preventDefault(); close(); } }
+    no.addEventListener('click',close);
+    ov.addEventListener('click',function(e){ if(e.target===ov) close(); });
+    yes.addEventListener('click',function(){ close(); onYes(); });
+    document.addEventListener('keydown',onKey,true);
+    row.appendChild(no); row.appendChild(yes); box.appendChild(msg); box.appendChild(row); ov.appendChild(box);
+    document.body.appendChild(ov); yes.focus();
+  }
   function removePerson(p){
     if(!signedIn || !idToken) return;
     var label = p.name || p.id;
-    if(!window.confirm(PT('removeConfirm', { name: label }))) return;
+    hkConfirmRemove(label, function(){
     fetch(HK_FIREBASE_BASE + '/fleet/' + encodeURIComponent(p.id) + '.json?auth=' + encodeURIComponent(idToken), { method: 'DELETE' })
       .then(function(r){
         if(r.status === 401){ expireSession(); return; }
@@ -1640,6 +1668,7 @@
         render(lastPeople.filter(function(x){ return x.id !== p.id; }), Date.now());
       })
       .catch(function(){ elMsg.textContent = PT('removeFail', { name: label }); });
+    });
   }
 
   /* ================= v1.2: customer chats =================
