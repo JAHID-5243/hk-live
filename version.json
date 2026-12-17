@@ -1,6 +1,6 @@
 {
-  "versionCode": 68,
-  "versionName": "7.9",
-  "apkUrl": "https://github.com/JAHID-5243/hk_cosmetics/releases/download/v7.9/hk_cosmetics_v1.apk",
-  "notes": "Accident Alert opens only on your voice command \"help me\" \u2014 outside sound and bang will not open it. Please update."
+  "versionCode": 69,
+  "versionName": "8.0",
+  "apkUrl": "https://github.com/JAHID-5243/hk_cosmetics/releases/download/v8.0/hk_cosmetics_v1.apk",
+  "notes": "GPS jump filter: parked van shows 0 km/h, no teleporting. Please update."
 }
