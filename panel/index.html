@@ -209,7 +209,7 @@
 </div>
 
 <script src="maplibre-gl.js"></script>
-<script src="../hk-traffic.js?v=79"></script>
+<script src="../hk-traffic.js?v=80"></script>
 <script>
   /* v2.0 MAP ENGINE (viewer + panel): MapLibre GL bundled locally
      (no CDN), the same engine + look as the driver app since v1.8.
@@ -1535,7 +1535,18 @@
       });
       mapCtls.setLiveOn(true);
     }
-    if(window.HKTraffic) HKTraffic.attach(map, document.getElementById('fleetMap'), { getLive: function(){ var p=null; for(var i=0;i<lastPeople.length;i++){ if(followId && lastPeople[i].id===followId){p=lastPeople[i];break;} if(!p && lastPeople[i].delivering) p=lastPeople[i]; } return p ? {lat:p.lat,lng:p.lng,heading:personHeading[p.id],speed:p.speedKmh} : null; } });
+    if(window.HKTraffic) HKTraffic.attach(map, document.getElementById('fleetMap'), { sharedPlaces: true, getLive: function(){ var p=null; for(var i=0;i<lastPeople.length;i++){ if(followId && lastPeople[i].id===followId){p=lastPeople[i];break;} if(!p && lastPeople[i].delivering) p=lastPeople[i]; } return p ? {lat:p.lat,lng:p.lng,heading:personHeading[p.id],speed:p.speedKmh} : null; } });
+    /* v8.4 shared customer places: orange stars on panel map */
+    (function(){ var sharedMk={}; function loadShared(){
+      fetch(HK_FIREBASE_BASE + '/live/hk-shared-places-v1.json').then(function(r){return r.ok?r.json():null;})
+      .then(function(j){ if(!j||typeof j!=='object') return;
+        Object.keys(j).forEach(function(k){ var o=j[k]; if(!o||!o.name||sharedMk[k]) return;
+          var html='<div style="text-align:center;pointer-events:none;"><div style="font-size:28px;line-height:1;">⭐</div>'+
+            '<div style="display:inline-block;max-width:180px;background:#e65100;color:#fff;font-weight:800;font-size:.78rem;border-radius:999px;padding:3px 9px;">'+String(o.name).replace(/</g,'&lt;')+'</div></div>';
+          var m=L.marker([Number(o.lat),Number(o.lng)],{icon:L.divIcon({className:'hk-shared-place',html:html,iconSize:[190,56],iconAnchor:[95,28]})}).addTo(map);
+          m.bindPopup('<strong>⭐ '+String(o.name).replace(/</g,'&lt;')+'</strong>'+(o.savedByName?'<br>Saved by '+String(o.savedByName).replace(/</g,'&lt;'):''));
+          sharedMk[k]=m; }); }).catch(function(){}); }
+      loadShared(); setInterval(loadShared,60000); })();
     var hkResumeTimer = null;
     map.hkOnGesture = function(evName){
       /* ANY hand drag/pinch/rotate/pitch: follow OFF until the
