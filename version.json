@@ -1,6 +1,6 @@
 {
-  "versionCode": 62,
-  "versionName": "7.3",
-  "apkUrl": "https://github.com/JAHID-5243/hk_cosmetics/releases/download/v7.3/hk_cosmetics_v1.apk",
-  "notes": "Dong sound completely off while voice listening. Please update."
+  "versionCode": 63,
+  "versionName": "7.4",
+  "apkUrl": "https://github.com/JAHID-5243/hk_cosmetics/releases/download/v7.4/hk_cosmetics_v1.apk",
+  "notes": "Account/PIN login fixed: Enter button visible, correct PIN opens by itself. Please update."
 }
