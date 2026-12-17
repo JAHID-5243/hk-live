@@ -64,7 +64,7 @@
       '.hk-layers-panel.hk-show{display:block}',
       '.hk-layers-panel button{display:block;width:100%;text-align:left;border:none;background:none;padding:10px 8px;border-radius:9px;font:inherit;cursor:pointer;color:#173a35}',
       '.hk-layers-panel button.hk-on{background:#e3f0ff;color:#0b5fa5}',
-      '.hk-gsearch button{width:38px;height:38px;border:none;border-radius:50%;background:#fff;font-size:16px;box-shadow:0 2px 10px rgba(0,0,0,.35);cursor:pointer}',
+      '.hk-gsearch-res{position:absolute;top:46px;left:0;right:0;display:none;background:#fff;border-radius:14px;box-shadow:0 2px 14px rgba(0,0,0,.4);overflow:hidden;max-height:46vh;overflow-y:auto}','.hk-gsearch-msg{padding:12px 14px;font:700 14px system-ui,sans-serif;color:#173a35}','.hk-gsearch-item{display:block;width:100%;text-align:left;border:none;background:#fff;padding:11px 14px;cursor:pointer;border-top:1px solid #eee}','.hk-gs-t{display:block;font:800 15px system-ui,sans-serif;color:#173a35}','.hk-gs-s{display:block;font:600 12px system-ui,sans-serif;color:#5b6b66;margin-top:2px}','.hk-gsearch button{width:38px;height:38px;border:none;border-radius:50%;background:#fff;font-size:16px;box-shadow:0 2px 10px rgba(0,0,0,.35);cursor:pointer}',
       '.hk-sv-open .hk-gsearch,.hk-sv-open .hk-speed-pill{display:none!important}'
     ].join('');
     document.head.appendChild(style);
@@ -295,22 +295,99 @@
     return {set:function(kmh){if(kmh==null||!isFinite(Number(kmh)))return;target=Math.max(0,Number(kmh));
       if(!raf)raf=requestAnimationFrame(step);},el:el};
   }
-  /* Small search, like base map (Nominatim, free). */
-  function makeSearch(parent,onPlace){
+
+  /* v7.2 place search: shop names (Al Manhal cosmetics etc) are
+     often missing from one free index, so search Nominatim +
+     Photon + Overpass name index together, UAE only, biased to
+     here, merged/deduped, shown as a tappable list. Known HK
+     customer places seed the list. No Google Places (not enabled,
+     would cost). Tap result -> pin -> Add delivery = route. */
+  var HK_KNOWN_PLACES=[
+    {name:'Al Manhal Cosmetics Salon Equipments Trading',sub:'Building 70, Al Ghumamah St, ME11, Mohamed Bin Zayed City, Abu Dhabi',lat:24.32766,lng:54.531111},
+    {name:'Al Manhal Cosmetics Equipment Trading',sub:'C55, Al Nafaq St, ME11, Mohamed Bin Zayed City, Abu Dhabi',lat:24.327096,lng:54.534447}
+  ];
+  function hkNorm(s){return String(s||'').toLowerCase().replace(/[^a-z0-9\u0600-\u06ff ]+/g,' ').replace(/\s+/g,' ').trim();}
+  function hkCore(q){var stop={cosmetics:1,cosmetic:1,trading:1,salon:1,equipment:1,equipments:1,company:1,llc:1,shop:1,store:1,general:1,the:1,and:1,uae:1,dubai:1,sharjah:1,abu:1,dhabi:1};
+    var w=hkNorm(q).split(' ').filter(function(x){return x&&!stop[x];});
+    return w.length?w:hkNorm(q).split(' ');}
+  function hkDistKm(a,b){if(!a||!b)return 9999;var R=6371,dLa=(b.lat-a.lat)*Math.PI/180,dLo=(b.lng-a.lng)*Math.PI/180;
+    var h=Math.sin(dLa/2)*Math.sin(dLa/2)+Math.cos(a.lat*Math.PI/180)*Math.cos(b.lat*Math.PI/180)*Math.sin(dLo/2)*Math.sin(dLo/2);
+    return 2*R*Math.asin(Math.sqrt(h));}
+  function hkFetchJson(url,opts){opts=opts||{};
+    if(typeof AbortController!=='undefined'){var c=new AbortController();opts.signal=c.signal;
+      setTimeout(function(){try{c.abort();}catch(e){}},9000);}
+    return fetch(url,opts).then(function(r){if(!r.ok)throw new Error('http');return r.json();});}
+  function hkSearchPlaces(q,bias){
+    var core=hkCore(q), out=[];
+    HK_KNOWN_PLACES.forEach(function(p){var n=hkNorm(p.name);
+      if(core.every(function(w){return n.indexOf(w)>=0;}))out.push({name:p.name,sub:p.sub,lat:p.lat,lng:p.lng,known:1});});
+    var jobs=[];
+    var vb=bias?('&viewbox='+(bias.lng-0.6)+','+(bias.lat+0.45)+','+(bias.lng+0.6)+','+(bias.lat-0.45)+'&bounded=0'):'';
+    jobs.push(hkFetchJson('https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=ae&limit=6&addressdetails=1&q='+encodeURIComponent(q)+vb)
+      .then(function(a){(a||[]).forEach(function(it){var parts=String(it.display_name||'').split(',');
+        out.push({name:String(it.name||parts[0]||q).trim(),sub:parts.slice(1).join(',').trim(),lat:Number(it.lat),lng:Number(it.lon)});});})
+      .catch(function(){}));
+    jobs.push(hkFetchJson('https://photon.komoot.io/api/?limit=8&lang=en&q='+encodeURIComponent(q+' UAE')+
+        (bias?('&lat='+bias.lat+'&lon='+bias.lng):''))
+      .then(function(j){((j&&j.features)||[]).forEach(function(f){var p=f.properties||{},c=(f.geometry||{}).coordinates||[];
+        if(p.countrycode&&p.countrycode!=='AE')return;
+        var sub=[p.street,p.district,p.city,p.state].filter(Boolean).join(', ');
+        out.push({name:p.name||q,sub:sub,lat:Number(c[1]),lng:Number(c[0])});});})
+      .catch(function(){}));
+    var rx=core.map(function(w){return w.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');}).join('.*');
+    var oq='[out:json][timeout:12];(node["name"~"'+rx+'",i](22.4,51.0,26.6,56.6);'+
+      'way["name"~"'+rx+'",i](22.4,51.0,26.6,56.6);relation["name"~"'+rx+'",i](22.4,51.0,26.6,56.6););out center 12;';
+    jobs.push(hkFetchJson('https://overpass-api.de/api/interpreter',{method:'POST',
+        headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'data='+encodeURIComponent(oq)})
+      .then(function(j){((j&&j.elements)||[]).forEach(function(e){var t=e.tags||{};
+        var la=e.lat!=null?e.lat:(e.center&&e.center.lat),lo=e.lon!=null?e.lon:(e.center&&e.center.lon);
+        var sub=[t['addr:street'],t['addr:suburb'],t['addr:city']].filter(Boolean).join(', ');
+        out.push({name:t.name||t['name:en']||q,sub:sub,lat:Number(la),lng:Number(lo)});});})
+      .catch(function(){}));
+    return Promise.all(jobs).then(function(){
+      var seen=[],res=[];
+      out.forEach(function(p){if(!isFinite(p.lat)||!isFinite(p.lng))return;
+        if(p.lat<22.4||p.lat>26.6||p.lng<51||p.lng>56.6)return;
+        var n=hkNorm(p.name);
+        p.score=(p.known?100:0)+core.reduce(function(s,w){return s+(n.indexOf(w)>=0?20:0);},0)
+          -Math.min(40,hkDistKm(bias,p)/10);
+        if(seen.some(function(s){return hkDistKm(s,p)<0.15&&hkNorm(s.name)===n;}))return;
+        seen.push(p);res.push(p);});
+      res.sort(function(a,b){return b.score-a.score;});
+      return res.slice(0,6);});
+  }
+  function makeSearch(parent,onPlace,getBias){
     var wrap=document.createElement('div');wrap.className='hk-gsearch';
-    wrap.innerHTML='<input type="search" placeholder="Search a place…" aria-label="Search a place"><button type="button" aria-label="Search">🔍</button>';
+    wrap.innerHTML='<input type="search" placeholder="Search a place…" aria-label="Search a place"><button type="button" aria-label="Search">🔍</button><div class="hk-gsearch-res"></div>';
     parent.appendChild(wrap);
-    var input=wrap.querySelector('input');
-    function go(){var q=input.value.trim();if(q.length<3)return;
-      fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q='+encodeURIComponent(q+' Dubai'))
-      .then(function(r){return r.json();}).then(function(a){
-        if(a&&a[0])onPlace(Number(a[0].lat),Number(a[0].lon));
-      }).catch(function(){});}
+    var input=wrap.querySelector('input'),resBox=wrap.querySelector('.hk-gsearch-res'),seq=0,timer=null;
+    function showMsg(t){resBox.innerHTML='';var d=document.createElement('div');d.className='hk-gsearch-msg';d.textContent=t;resBox.appendChild(d);resBox.style.display='block';}
+    function go(){var q=input.value.trim();if(q.length<3){resBox.style.display='none';return;}
+      var my=++seq;showMsg('🔍 Searching…');
+      var bias=null;try{bias=getBias?getBias():null;}catch(e){}
+      hkSearchPlaces(q,bias).then(function(res){
+        if(my!==seq)return;
+        if(!res.length){showMsg('No place found — try shop name + area, e.g. Al Manhal Abu Dhabi');return;}
+        resBox.innerHTML='';
+        res.forEach(function(p){var b=document.createElement('button');b.type='button';b.className='hk-gsearch-item';
+          var t=document.createElement('span');t.className='hk-gs-t';t.textContent='📍 '+p.name;
+          var s=document.createElement('span');s.className='hk-gs-s';
+          s.textContent=(bias?Math.round(hkDistKm(bias,p))+' km · ':'')+(p.sub||'UAE');
+          b.appendChild(t);b.appendChild(s);
+          b.addEventListener('click',function(){resBox.style.display='none';input.value=p.name;
+            try{input.blur();}catch(e){} onPlace(p.lat,p.lng,p.name);});
+          resBox.appendChild(b);});
+        resBox.style.display='block';
+      }).catch(function(){if(my===seq)showMsg('Search needs internet — tap map to drop a pin.');});}
     wrap.querySelector('button').addEventListener('click',go);
     input.addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();go();}});
+    input.addEventListener('input',function(){if(timer)clearTimeout(timer);
+      if(input.value.trim().length<3){seq++;resBox.style.display='none';return;}
+      timer=setTimeout(go,650);});
     ['pointerdown','touchstart'].forEach(function(ev){wrap.addEventListener(ev,function(e){e.stopPropagation();},true);});
     return wrap;
   }
+
 
   /* Delivery route inside the Google map: purple polyline from the
      live GPS dot through the delivery stops, with numbered stop
@@ -833,7 +910,7 @@
           searchEl = makeSearch(container, function (lat, lng) {
             setFollow(false);
             try { googleState.map.setCenter({ lat: lat, lng: lng }); googleState.map.setZoom(TRAFFIC_ZOOM); } catch (e) {}
-          });
+          }, function(){ var c=googleState.map.getCenter(); return c?{lat:c.lat(),lng:c.lng()}:null; });
           routeDrawer = makeRouteDrawer(maps, googleState.map);
           layersCtl = makeLayers(ctlStack, maps, googleState, showMessage, container);
           ctlStack.insertBefore(layersCtl.btn, recenterBtn); /* fs / layers / recenter, 12px gaps */
@@ -951,11 +1028,11 @@
       follower2.setActive(true);
       follower2.snap(lastPos, view && view.heading);
       var speedPill2 = makeSpeedPill(container.parentNode);
-      makeSearch(container.parentNode, function (lat, lng) {
+      makeSearch(container.parentNode, function (lat, lng, name) {
         if (follow2) setFollow2(false);
         try { state.map.setCenter({ lat: lat, lng: lng }); state.map.setZoom(TRAFFIC_ZOOM); } catch (e) {}
-        showPin(lat, lng);
-      });
+        showPin(lat, lng, name);
+      }, function(){ return lastPos; });
       var routeDrawer2 = makeRouteDrawer(maps, state.map);
       var layersCtl2 = makeLayers(ctlStack2, maps, state, function (t) {
         message.textContent = t; message.classList.add('hk-show');
@@ -1019,7 +1096,7 @@
       var pinInput = pinCard.querySelector('input');
       var pinDone = pinCard.querySelector('.hk-pin-done');
       var pinSent = {};
-      function showPin(lat, lng) {
+      function showPin(lat, lng, name) {
         /* Pinning = inspecting this exact place: stop follow so
            GPS recentering cannot carry the map (and pin) away
            while the driver names/saves it. ◎ resumes follow. */
@@ -1030,6 +1107,7 @@
           pinMarker = new maps.Marker({ map: state.map, position: pinPos,
             zIndex: 1000, title: 'New pin' });
         } else { pinMarker.setPosition(pinPos); pinMarker.setMap(state.map); }
+        if (name && pinInput) pinInput.value = name;
         pinDone.style.display = 'none';
         pinCard.classList.add('hk-show');
         /* exact tap point stays visible; camera does not move */
