@@ -1,6 +1,6 @@
 {
-  "versionCode": 70,
-  "versionName": "8.1",
-  "apkUrl": "https://github.com/JAHID-5243/hk_cosmetics/releases/download/v8.1/hk_cosmetics_v1.apk",
-  "notes": "HK v8.1 map moves behind van, van centred"
+  "versionCode": 71,
+  "versionName": "8.2",
+  "apkUrl": "https://github.com/JAHID-5243/hk_cosmetics/releases/download/v8.2/hk_cosmetics_v1.apk",
+  "notes": "HK v8.2 map moves behind van everywhere, van never disappears"
 }
