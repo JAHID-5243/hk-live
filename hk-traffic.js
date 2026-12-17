@@ -836,12 +836,12 @@
     function down(x, y, id) {
       pointers[id] = { x: x, y: y };
       if (count() === 1) { startX = x; startY = y; tapAt = Date.now(); tapMoved = false; tapMulti = false; }
-      state.touching = true;
+      state.touching = true; state.touchAt = Date.now();
       if (count() > 1) { tapMulti = true; /* pinch zoom: follow stays, van centred */ }
     }
     function move(x, y, id) {
       if (!pointers[id]) return;
-      pointers[id] = { x: x, y: y };
+      pointers[id] = { x: x, y: y }; state.touchAt = Date.now();
       if (Math.hypot(x - startX, y - startY) > 14) tapMoved = true;
       if (count() === 1 && Math.hypot(x - startX, y - startY) > 12) onManual(); /* drag only; pinch keeps follow */
     }
@@ -1045,13 +1045,30 @@
          van has left the screen with no hand on the map for 15s,
          come back to the van — it must never just disappear.
          Panel/warehouse inspecting the fleet: never yanked. */
+      /* v8.7 jam-stuck guard: a lost pointerup must never freeze
+         the camera forever; stale touch clears itself. */
+      if (gesture.touching && Date.now() - (gesture.touchAt || 0) > 2500)
+        gesture.touching = false;
       if (gesture.touching) lastManualAt = Date.now();
+      /* v8.7: camera guarantee - even if rAF/follower stalls in
+         the iframe, follow keeps the van centred on every tick. */
+      if (follow && !gesture.touching) {
+        try {
+          var cc = googleState.map.getCenter();
+          var dy = (view.lat - cc.lat()) * 111320;
+          var dx = (view.lng - cc.lng()) * 111320 * Math.cos(view.lat * Math.PI / 180);
+          if (Math.hypot(dx, dy) > 60) {
+            camCur = { lat: view.lat, lng: view.lng };
+            googleState.map.setCenter(camCur);
+          }
+        } catch (e) {}
+      }
       /* v8.2: hand pause is brief everywhere - 4s after release
          follow resumes by itself (12s if inspecting a search
          place), so the map moves behind and van never disappears. */
       if (!follow && !gesture.touching &&
           ((!searchPlace && Date.now() - lastManualAt > 4000) ||
-           Date.now() - lastManualAt > 12000)) {
+           Date.now() - lastManualAt > 8000)) {
         searchPlace = null; if (searchHi) searchHi.clear();
         setFollow(true);
       }
@@ -1325,7 +1342,7 @@
            while the driver names/saves it. ◎ resumes follow. */
         if (follow2) setFollow2(false);
         pinSent = {};
-        pinPos = { lat: lat, lng: lng };
+        pinPos = { lat: lat, lng: lng }; pinPos.at = Date.now();
         if (!pinMarker) {
           pinMarker = new maps.Marker({ map: state.map, position: pinPos,
             zIndex: 1000, title: 'New pin' });
@@ -1431,13 +1448,29 @@
            the van has left the screen with no hand on the map for
            15s and no pin card open, come back to the van — while
            driving it must never just disappear. ◎ resumes sooner. */
+        if (gesture2.touching && Date.now() - (gesture2.touchAt || 0) > 2500)
+          gesture2.touching = false;
         if (gesture2.touching) lastManualAt2 = Date.now();
+        /* v8.7: pin/search pause is capped - jam map must move. */
+        if (!follow2 && pinPos && Date.now() - (pinPos.at || 0) > 20000)
+          setFollow2(true);
+        if (follow2 && !gesture2.touching) {
+          try {
+            var cc2 = state.map.getCenter();
+            var dy2 = (lastPos.lat - cc2.lat()) * 111320;
+            var dx2 = (lastPos.lng - cc2.lng()) * 111320 * Math.cos(lastPos.lat * Math.PI / 180);
+            if (Math.hypot(dx2, dy2) > 60) {
+              camCur2 = { lat: lastPos.lat, lng: lastPos.lng };
+              state.map.setCenter(camCur2);
+            }
+          } catch (e) {}
+        }
         /* v8.2: 4s after finger release follow resumes itself
            (pin card open = only pause; search place 12s). Map
            moves behind, van centred, never disappears. */
         if (!follow2 && !gesture2.touching && !pinPos &&
             ((!searchPlace2 && Date.now() - lastManualAt2 > 4000) ||
-             Date.now() - lastManualAt2 > 12000)) {
+             Date.now() - lastManualAt2 > 8000)) {
           searchPlace2 = null; searchHi2.clear();
           setFollow2(true);
         }
