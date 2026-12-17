@@ -209,7 +209,7 @@
 </div>
 
 <script src="maplibre-gl.js"></script>
-<script src="../hk-traffic.js?v=83"></script>
+<script src="../hk-traffic.js?v=84"></script>
 <script>
   /* v2.0 MAP ENGINE (viewer + panel): MapLibre GL bundled locally
      (no CDN), the same engine + look as the driver app since v1.8.
@@ -489,7 +489,7 @@
       var self=this; this.hkMapType=type;
       try{ localStorage.setItem('hkBaseMapType',type); }catch(e){}
       var TILES={
-        default:{tiles:['https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png'],attr:'© OpenStreetMap contributors © CARTO',max:19},
+        default:{tiles:['https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}'],attr:'Esri World Street Map',max:18},
         satellite:{tiles:['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],attr:'Esri World Imagery',max:18},
         terrain:{tiles:['https://tile.opentopomap.org/{z}/{x}/{y}.png'],attr:'© OpenTopoMap (CC-BY-SA)',max:17}
       };
@@ -546,10 +546,9 @@
       var self=this;
       if(self._hkTileWatch) return; self._hkTileWatch=true;
       self._hkTileProviders=[
-        ['https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png','© OpenStreetMap contributors © CARTO'],
-        ['https://tile.openstreetmap.org/{z}/{x}/{y}.png','© OpenStreetMap contributors'],
         ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}','Esri World Street Map'],
-        ['https://basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png','© OpenStreetMap contributors © CARTO']];
+        ['https://tile.openstreetmap.org/{z}/{x}/{y}.png','© OpenStreetMap contributors'],
+        ['https://tile.openstreetmap.de/{z}/{x}/{y}.png','© OpenStreetMap contributors']];
       self._hkTileIdx=0; self._hkTileErrs=0; self._hkTileOk=false;
       function swap(){
         if(self.hkMapType && self.hkMapType!=='default') return;
@@ -1561,7 +1560,7 @@
   function ensureMap(){
     if(map || typeof L === 'undefined') return;
     map = L.map('fleetMap').setView([25.27, 55.35], 10);
-    L.tileLayer('https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png', {
+    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
       maxZoom: 18,
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors'
     }).addTo(map);
