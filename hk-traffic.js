@@ -29,7 +29,8 @@
       '.hk-traffic-open .hk-layers-btn,.hk-traffic-open .hk-layers-panel,.hk-traffic-open .hk-marker,.hk-traffic-open .maplibregl-marker,.hk-traffic-open .maplibregl-popup,.hk-traffic-open .hk-map-ctls,.hk-traffic-open .maplibregl-ctrl,.hk-traffic-open .map-search,.hk-traffic-open #speedPill{display:none!important}',
       '.hk-ctl-stack{position:absolute;right:12px;top:64px;z-index:999;display:none;flex-direction:column;gap:12px;align-items:center}',
       '.hk-traffic-open .hk-ctl-stack,.hk-ctl-stack.hk-always{display:flex}',
-      '.hk-traffic-open .hk-traffic-btn{top:auto;bottom:64px}',
+      '.hk-traffic-open .hk-traffic-btn{display:none!important}',
+      '.hk-traffic-close{position:static;flex:none;width:44px;height:44px;border:none;border-radius:50%;background:#1a73e8;color:#fff;font-size:20px;font-weight:800;box-shadow:0 2px 10px rgba(0,0,0,.35);cursor:pointer}',
       '.hk-traffic-recenter{position:static;flex:none;display:none;width:44px;height:44px;border:none;border-radius:50%;background:#fff;color:#1a73e8;font-size:22px;box-shadow:0 2px 10px rgba(0,0,0,.35);cursor:pointer}',
       '.hk-traffic-recenter.hk-show{display:block}',
       '.hk-traffic-fs{position:static;flex:none;display:none;width:44px;height:44px;border:none;border-radius:50%;background:#fff;color:#173a35;font-size:20px;box-shadow:0 2px 10px rgba(0,0,0,.35);cursor:pointer}',
@@ -578,6 +579,11 @@
     fsBtn.classList.add('hk-show'); /* customer/panel: always visible */
     ctlStack.appendChild(fsBtn);
     ctlStack.appendChild(recenterBtn);
+    var closeBtn = document.createElement('button');
+    closeBtn.type='button'; closeBtn.className='hk-traffic-close'; closeBtn.textContent='✕';
+    closeBtn.title='Back to the live delivery map'; closeBtn.setAttribute('aria-label','Back to the live delivery map');
+    ctlStack.appendChild(closeBtn);
+    closeBtn.addEventListener('click', function(){ setVisible(false); });
     fsBtn.addEventListener('click', function(){
       var full = container.classList.toggle('hk-full');
       try{ if(full && container.requestFullscreen) container.requestFullscreen().catch(function(){}); else if(!full && document.fullscreenElement) document.exitFullscreen(); }catch(e){}
@@ -767,6 +773,27 @@
     message.setAttribute('role', 'status');
     container.parentNode.appendChild(message);
 
+    var ctlStack2 = document.createElement('div');
+    ctlStack2.className = 'hk-ctl-stack hk-always';
+    container.parentNode.appendChild(ctlStack2);
+    var fsBtn2 = document.createElement('button');
+    fsBtn2.type='button'; fsBtn2.className='hk-traffic-fs hk-show'; fsBtn2.textContent='⛶';
+    fsBtn2.title='Full screen'; fsBtn2.setAttribute('aria-label','Full screen');
+    ctlStack2.appendChild(fsBtn2);
+    var closeBtn2 = document.createElement('button');
+    closeBtn2.type='button'; closeBtn2.className='hk-traffic-close'; closeBtn2.textContent='✕';
+    closeBtn2.title='Back to the delivery map'; closeBtn2.setAttribute('aria-label','Back to the delivery map');
+    ctlStack2.appendChild(closeBtn2);
+    fsBtn2.addEventListener('click', function(){
+      try{ window.parent.postMessage({ type:'hk-traffic-fullscreen' }, '*'); }catch(e){}
+      if(window.parent === window){
+        try{ if(document.fullscreenElement) document.exitFullscreen();
+             else if(container.parentNode.requestFullscreen) container.parentNode.requestFullscreen().catch(function(){}); }catch(e){}
+      }
+    });
+    closeBtn2.addEventListener('click', function(){
+      try{ window.parent.postMessage({ type:'hk-traffic-close' }, '*'); }catch(e){}
+    });
     container.__hkStandalone = loadGoogle().then(function (maps) {
       var state = createGoogleMap(maps, container, {
         lat: Number(view && view.lat) || 25.27,
@@ -793,20 +820,18 @@
         showPin(lat, lng);
       });
       var routeDrawer2 = makeRouteDrawer(maps, state.map);
-      var ctlStack2 = document.createElement('div');
-      ctlStack2.className = 'hk-ctl-stack hk-always';
-      container.parentNode.appendChild(ctlStack2);
-      makeLayers(ctlStack2, maps, state, function (t) {
+      var layersCtl2 = makeLayers(ctlStack2, maps, state, function (t) {
         message.textContent = t; message.classList.add('hk-show');
         setTimeout(function () { message.classList.remove('hk-show'); }, 5000);
       }, container.parentNode);
+      ctlStack2.insertBefore(layersCtl2.btn, fsBtn2);
       var recenter2 = document.createElement('button');
       recenter2.type = 'button';
       recenter2.className = 'hk-traffic-recenter';
       recenter2.textContent = '◎';
       recenter2.title = 'Back to live position';
       recenter2.setAttribute('aria-label', 'Back to live position');
-      ctlStack2.appendChild(recenter2);
+      ctlStack2.insertBefore(recenter2, fsBtn2); /* serial: layers/recenter/fs/X, 12px gaps */
       function setFollow2(on) {
         follow2 = on;
         recenter2.classList.toggle('hk-show', !on);
