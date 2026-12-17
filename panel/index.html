@@ -209,7 +209,7 @@
 </div>
 
 <script src="maplibre-gl.js"></script>
-<script src="../hk-traffic.js?v=76"></script>
+<script src="../hk-traffic.js?v=77"></script>
 <script>
   /* v2.0 MAP ENGINE (viewer + panel): MapLibre GL bundled locally
      (no CDN), the same engine + look as the driver app since v1.8.
@@ -235,6 +235,15 @@
           this.hkGestureTypes = {}; this.hkUserZoom = null; /* pinch/button zoom the user chose: follow must never restore the old zoom */  /* user drag/zoom/rotate/pitch */
           this.hkFollowOff = false; this._hkManualNotified = false; /* hand drag/pinch: follow OFF until Live/recenter tap */
           this.hkManualGesture = function(evName){
+            /* v8.1: pinch/button zoom keeps follow - van stays centred
+               at the zoom the hand chose. Only drag/rotate/pitch pause. */
+            if(evName === 'zoomstart'){
+              this.hkGestureActive = true; this.hkGestureUntil = Date.now() + 600;
+              if(this._hkGestureWatchdog) clearTimeout(this._hkGestureWatchdog);
+              var selfZ = this;
+              this._hkGestureWatchdog = setTimeout(function(){ selfZ.hkGestureTypes={}; selfZ.hkGestureActive=false; selfZ.hkGestureUntil=0; }, 3000);
+              return;
+            }
             this.hkFollowOff = true;
             this.hkGestureActive = true;
             this.hkGestureUntil = Date.now() + 4000;
@@ -366,7 +375,7 @@
             try{ self.hkUserZoom = self.gl.getZoom(); }catch(err){}
             self.hkGestureActive = Object.keys(self.hkGestureTypes).length > 0;
                 if(!self.hkGestureActive) self._hkManualNotified = false;
-            self.hkGestureUntil = Date.now() + 2500;
+            self.hkGestureUntil = Date.now() + 300; /* v8.1: camera resumes promptly */
             if(typeof self.hkOnGestureEnd === 'function'){
               try{ self.hkOnGestureEnd(evName); }catch(err){}
             }
@@ -1210,7 +1219,7 @@
      pauses the follow; the blue button fits everyone again.
      Headings come from the fleet node when published, else from
      each phone's own movement (old app versions). */
-  var mapCtls = null, followId = null, followPaused = false, fleetFitted = false;
+  var mapCtls = null, followId = null, followPaused = false, fleetFitted = false, followManualAt = 0;
   var personHeading = {}, personLastPos = {};
   /* Smooth speed per driver: poll values jump between GPS fixes,
      so the shown number rolls toward the latest target with a
@@ -1533,7 +1542,7 @@
          Live button (fit everyone) or a driver is tapped again. */
       if(hkResumeTimer){ clearTimeout(hkResumeTimer); hkResumeTimer = null; }
       if(followId && !followPaused){
-        followPaused = true;
+        followPaused = true; followManualAt = Date.now();
         if(mapCtls) mapCtls.setLiveOn(false);
       }
     };
@@ -2059,7 +2068,18 @@
     if(map && !fleetFitted && Object.keys(seen).length){
       fleetFitted = true;
       fitFleet();
-    } else if(map && followId && !followPaused){
+    } else if(map && followId && followPaused && followManualAt && Date.now()-followManualAt>8000){
+      var _fp=null; lastPeople.forEach(function(p){ if(p.id===followId) _fp=p; });
+      if(_fp && typeof _fp.lat==='number' && map.gl){
+        var _near=false;
+        try{ var _pt=map.gl.project([_fp.lng,_fp.lat]); var _c=map.gl.getContainer();
+          _near=_pt.x<_c.clientWidth*0.15||_pt.x>_c.clientWidth*0.85||_pt.y<_c.clientHeight*0.15||_pt.y>_c.clientHeight*0.85; }catch(e){}
+        if(_near){ followPaused=false; followManualAt=0; map.hkFollowOff=false; map.hkGestureUntil=0;
+          if(mapCtls) mapCtls.setLiveOn(true);
+          map.hkEaseCamera({lat:_fp.lat,lng:_fp.lng,duration:700,linear:true,force:true}); }
+      }
+    }
+    if(map && fleetFitted && followId && !followPaused){
       var fp = null;
       lastPeople.forEach(function(p){ if(p.id === followId) fp = p; });
       if(fp && typeof fp.lat === 'number' && typeof fp.lng === 'number'){
