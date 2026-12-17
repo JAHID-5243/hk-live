@@ -301,7 +301,9 @@
      Photon + Overpass name index together, UAE only, biased to
      here, merged/deduped, shown as a tappable list. Known HK
      customer places seed the list. No Google Places (not enabled,
-     would cost). Tap result -> pin -> Add delivery = route. */
+     would cost). v7.6: tap result -> place shown zoomed (ring +
+     name), NO pin by itself; pin drops only when the driver taps
+     the map himself -> Add delivery = route. */
   var HK_KNOWN_PLACES=[
     {name:'Al Manhal Cosmetics Salon Equipments Trading',sub:'Building 70, Al Ghumamah St, ME11, Mohamed Bin Zayed City, Abu Dhabi',lat:24.32766,lng:54.531111},
     {name:'Al Manhal Cosmetics Equipment Trading',sub:'C55, Al Nafaq St, ME11, Mohamed Bin Zayed City, Abu Dhabi',lat:24.327096,lng:54.534447}
@@ -407,6 +409,22 @@
       var res=emit(true);
       if(res.length)HK_SEARCH_CACHE[ck]={t:Date.now(),res:res};
       return res;});
+  }
+  /* v7.6 searched-place highlight: blue ring, NOT a pin, never
+     clickable — the map tap passes through and THAT drops the pin. */
+  function makeSearchHighlight(maps,gmap){
+    var circle=null;
+    return {
+      show:function(lat,lng){
+        try{
+          if(!circle) circle=new maps.Circle({map:gmap,center:{lat:lat,lng:lng},radius:55,
+            strokeColor:'#1a73e8',strokeOpacity:.95,strokeWeight:3,
+            fillColor:'#1a73e8',fillOpacity:.18,clickable:false,zIndex:900});
+          else { circle.setCenter({lat:lat,lng:lng}); circle.setMap(gmap); }
+        }catch(e){}
+      },
+      clear:function(){ try{ if(circle) circle.setMap(null); }catch(e){} }
+    };
   }
   function makeSearch(parent,onPlace,getBias){
     var wrap=document.createElement('div');wrap.className='hk-gsearch';
@@ -818,6 +836,7 @@
     var googleMovedByUser = false;
     var dot = null, dotTimer = null, speedPill = null, searchEl = null;
     var routeDrawer = null, pendingRoute = null, layersCtl = null;
+    var searchHi = null, searchPlace = null; /* v7.6 ring only, no pin */
     var recenterBtn = document.createElement('button');
     recenterBtn.type = 'button';
     recenterBtn.className = 'hk-traffic-recenter';
@@ -914,7 +933,7 @@
          van has left the screen with no hand on the map for 15s,
          come back to the van — it must never just disappear.
          Panel/warehouse inspecting the fleet: never yanked. */
-      if (!follow && opts.autoOpen && !gesture.touching &&
+      if (!follow && opts.autoOpen && !gesture.touching && !searchPlace &&
           Date.now() - lastManualAt > 15000 && vanOffScreen(googleState.map, view)) {
         setFollow(true);
       }
@@ -970,9 +989,14 @@
           googleState = createGoogleMap(maps, overlay, v0);
           dot = makeVan(maps, googleState.map, v0, v0.heading); dot.setVan(v0.van || vanFromDom());
           speedPill = makeSpeedPill(container);
-          searchEl = makeSearch(container, function (lat, lng) {
+          searchHi = makeSearchHighlight(maps, googleState.map);
+          searchEl = makeSearch(container, function (lat, lng, name) {
+            /* v7.6: show the place zoomed with a ring — no pin. */
             setFollow(false);
-            try { googleState.map.setCenter({ lat: lat, lng: lng }); googleState.map.setZoom(TRAFFIC_ZOOM); } catch (e) {}
+            searchPlace = { lat: lat, lng: lng, name: name || '' };
+            try { googleState.map.setCenter({ lat: lat, lng: lng }); googleState.map.setZoom(17); } catch (e) {}
+            if (searchHi) searchHi.show(lat, lng);
+            if (name) showMessage(name);
           }, function(){ var c=googleState.map.getCenter(); return c?{lat:c.lat(),lng:c.lng()}:null; });
           routeDrawer = makeRouteDrawer(maps, googleState.map);
           layersCtl = makeLayers(ctlStack, maps, googleState, showMessage, container);
@@ -1091,10 +1115,19 @@
       follower2.setActive(true);
       follower2.snap(lastPos, view && view.heading);
       var speedPill2 = makeSpeedPill(container.parentNode);
+      var searchHi2 = makeSearchHighlight(maps, state.map);
+      var searchPlace2 = null; /* v7.6 ring only until he taps the map */
       makeSearch(container.parentNode, function (lat, lng, name) {
+        /* v7.6 Jahid: search tap only SHOWS the place zoomed
+           (ring + name). NO pin falls by itself — pin drops
+           only when he taps the map himself. */
         if (follow2) setFollow2(false);
-        try { state.map.setCenter({ lat: lat, lng: lng }); state.map.setZoom(TRAFFIC_ZOOM); } catch (e) {}
-        showPin(lat, lng, name);
+        searchPlace2 = { lat: lat, lng: lng, name: name || '' };
+        try { state.map.setCenter({ lat: lat, lng: lng }); state.map.setZoom(17); } catch (e) {}
+        searchHi2.show(lat, lng);
+        message.textContent = (name ? name + ' — ' : '') + 'tap the map to drop a pin there.';
+        message.classList.add('hk-show');
+        setTimeout(function () { message.classList.remove('hk-show'); }, 6000);
       }, function(){ return lastPos; });
       var routeDrawer2 = makeRouteDrawer(maps, state.map);
       var layersCtl2 = makeLayers(ctlStack2, maps, state, function (t) {
@@ -1160,6 +1193,12 @@
       var pinDone = pinCard.querySelector('.hk-pin-done');
       var pinSent = {};
       function showPin(lat, lng, name) {
+        /* v7.6: pin from his own map tap. Near the searched
+           place -> its name pre-fills; ring goes away. */
+        if (!name && searchPlace2 && hkDistKm(searchPlace2, { lat: lat, lng: lng }) < 0.3)
+          name = searchPlace2.name;
+        searchPlace2 = null; searchHi2.clear();
+        message.classList.remove('hk-show');
         /* Pinning = inspecting this exact place: stop follow so
            GPS recentering cannot carry the map (and pin) away
            while the driver names/saves it. ◎ resumes follow. */
@@ -1271,7 +1310,7 @@
            the van has left the screen with no hand on the map for
            15s and no pin card open, come back to the van — while
            driving it must never just disappear. ◎ resumes sooner. */
-        if (!follow2 && !gesture2.touching && !pinPos &&
+        if (!follow2 && !gesture2.touching && !pinPos && !searchPlace2 &&
             Date.now() - lastManualAt2 > 15000 && vanOffScreen(state.map, lastPos)) {
           setFollow2(true);
         }
