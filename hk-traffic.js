@@ -1369,7 +1369,9 @@
          hand drag/pinch/zoom turns follow OFF permanently until
          the ◎ button. Zoom is never set after initial centre. */
       var follow2 = true;
+      var manualPan2 = false; /* v10.2: hand drag stays until ◎ Back to live */
       var lastManualAt2 = 0;
+      try { state.map.setOptions({ draggable: true, gestureHandling: 'greedy' }); } catch (e) {}
       var gesture2 = { touching: false };
       var lastPos = {
         lat: Number(view && view.lat) || 25.27,
@@ -1423,6 +1425,7 @@
       recenter2.setAttribute('aria-label', 'Back to live position');
       ctlStack2.insertBefore(recenter2, fsBtn2); /* serial: layers/recenter/fs/X, 12px gaps */
       function setFollow2(on) {
+        if (on) manualPan2 = false; /* v10.2 only ◎/recenter ends manual pan */
         if (!on) lastManualAt2 = Date.now(); /* v8.2 order bug fix */
         follow2 = on;
         if (on) {
@@ -1432,6 +1435,11 @@
         recenter2.classList.toggle('hk-show', !on);
         try { window.parent.postMessage(
           { type: on ? 'hk-traffic-live' : 'hk-traffic-manual' }, '*'); } catch (e) {}
+      }
+      function manualDrag2() {
+        manualPan2 = true; lastManualAt2 = Date.now();
+        if (follow2) setFollow2(false);
+        recenter2.classList.add('hk-show'); /* Back to live appears */
       }
       var zoomGuard2Until = 0; var userZoomed2 = false; zoomFn2=function(d){ userZoomed2=true; state.map.setZoom(Math.max(3,Math.min(20,(state.map.getZoom()||16)+d))); }; /* v9.2 */
       function centerOnDot2(heading, zoomStreet) {
@@ -1533,7 +1541,7 @@
         projOverlay.draw = function () {};
         projOverlay.setMap(state.map);
       } catch (e) { projOverlay = null; }
-      watchManual(container, gesture2, function () { if (follow2) setFollow2(false); },
+      watchManual(container, gesture2, manualDrag2,
         function (x, y) {
           var tapAt = Date.now();
           setTimeout(function () {
@@ -1555,7 +1563,7 @@
         pinClickAt = Date.now();
         showPin(e.latLng.lat(), e.latLng.lng());
       });
-      maps.event.addListener(state.map, 'dragstart', function () { if (follow2) setFollow2(false); });
+      maps.event.addListener(state.map, 'dragstart', manualDrag2);
       maps.event.addListener(state.map, 'zoom_changed', function () { if (Date.now() > zoomGuard2Until) userZoomed2 = true; }); /* v9.2 */
       /* zoom never set programmatically => any zoom change = hand */
       /* zoom_changed also fires on fullscreen resize: never kill follow (van would drive off). Drag/pinch-drag handled by watchManual/dragstart. */
@@ -1598,14 +1606,14 @@
         /* v9.0 edge guarantee (video 2026-12-17: van drove
            straight off the top of a still jam map): van near
            edge/off screen + no real drag = follow NOW. */
-        if (!gesture2.dragging && !gesture2.pinching && vanOffScreen(state.map, lastPos) &&
+        if (!manualPan2 && !gesture2.dragging && !gesture2.pinching && vanOffScreen(state.map, lastPos) &&
             Date.now() - lastManualAt2 > 1000) {
           searchPlace2 = null; searchHi2.clear();
           if (!follow2) setFollow2(true);
           centerOnDot2(data.heading, false);
         }
         /* v8.7: pin/search pause is capped - jam map must move. */
-        if (!follow2 && pinPos && Date.now() - (pinPos.at || 0) > 20000)
+        if (!manualPan2 && !follow2 && pinPos && Date.now() - (pinPos.at || 0) > 20000)
           setFollow2(true);
         if (follow2 && !gesture2.dragging && !gesture2.pinching) {
           try {
@@ -1627,7 +1635,7 @@
         /* v8.2: 4s after finger release follow resumes itself
            (pin card open = only pause; search place 12s). Map
            moves behind, van centred, never disappears. */
-        if (!follow2 && !gesture2.dragging && !gesture2.pinching && !pinPos &&
+        if (!manualPan2 && !follow2 && !gesture2.dragging && !gesture2.pinching && !pinPos &&
             ((!searchPlace2 && Date.now() - lastManualAt2 > 4000) ||
              Date.now() - lastManualAt2 > 8000)) {
           searchPlace2 = null; searchHi2.clear();
@@ -1642,7 +1650,7 @@
         if (gesture2.touching && Date.now() - (gesture2.touchAt || 0) > 2500)
           { gesture2.touching = false; gesture2.dragging = false; gesture2.pinching = false; }
         try {
-          if (vanOffScreen(state.map, lastPos) &&
+          if (!manualPan2 && vanOffScreen(state.map, lastPos) &&
               Date.now() - lastManualAt2 > 1000) {
             if (!follow2) setFollow2(true);
             centerOnDot2(null, false);
