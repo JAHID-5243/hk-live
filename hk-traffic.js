@@ -765,10 +765,21 @@
         }
         /* v8.0: single teleport fix (>180 km/h implied) does not
            move the van; a second consistent fix confirms it. */
+        /* v8.5: accept plausible movement from the suspect or a
+           15 s hold — a moving van must never stay stuck. */
+        var susOk = false;
+        if (this._suspect) {
+          var dS = distM(p, this._suspect);
+          var dtS = (now - (this._suspectT || now)) / 1000;
+          susOk = dS < 80 || (dtS > 0.2 && dtS < 30 && dS / dtS < 50) ||
+            (now - (this._suspectT0 || now) > 15000);
+        }
         if (target && lastFixT && (now - lastFixT) < 30000 &&
             distM(p, target) / Math.max(0.2, (now - lastFixT) / 1000) > 50 &&
-            !(this._suspect && distM(p, this._suspect) < 80)) {
-          this._suspect = { lat: p.lat, lng: p.lng }; kick(); return;
+            !susOk) {
+          if (!this._suspect) this._suspectT0 = now;
+          this._suspect = { lat: p.lat, lng: p.lng }; this._suspectT = now;
+          kick(); return;
         }
         this._suspect = null;
         target = { lat: p.lat, lng: p.lng };
