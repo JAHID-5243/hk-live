@@ -767,6 +767,7 @@
       raf = null;
       if (!active || !cur || !target) { lastT = 0; return; }
       var now = (typeof t === 'number') ? t : Date.now();
+      if (lastT && now - lastT < 33) { raf = requestAnimationFrame(step); return; } /* v9.8 heat: ~30fps, not 60 */
       var dt = lastT ? Math.min(100, Math.max(1, now - lastT)) : 16.7; lastT = now;
       var age = Math.min(Math.max((Date.now() - lastFixT) / 1000, 0), 1.4);
       var pred = { lat: target.lat + vel.lat * age, lng: target.lng + vel.lng * age };
@@ -1224,7 +1225,7 @@
              zoom change is the hand (+/- buttons, pinch, dblclick) */
           /* zoom +/- or pinch-zoom keeps follow: van stays centred */
         }
-        if (!dotTimer) dotTimer = setInterval(dotTick, 700);
+        if (!dotTimer) dotTimer = setInterval(dotTick, 1500) /* v9.8 heat */;
         button.disabled = false;
         setVisible(true);
       }).catch(function () {
