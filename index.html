@@ -168,7 +168,7 @@
 </div>
 
 <script src="maplibre-gl.js"></script>
-<script src="hk-traffic.js?v=81"></script>
+<script src="hk-traffic.js?v=82"></script>
 <script>
   /* v2.0 MAP ENGINE (viewer + panel): MapLibre GL bundled locally
      (no CDN), the same engine + look as the driver app since v1.8.
@@ -352,7 +352,7 @@
           try{ self.hkOnRotate(self.hkBearing()); }catch(err){}
         }
       });
-      try{ this.hkAddLayersControl(); }catch(e){}
+      try{ this.hkTileFallback(); this.hkAddLayersControl(); }catch(e){}
     }
     MapWrap.prototype.whenLoaded = function(fn){
       if(this.loaded) fn(); else this.pending.push(fn);
@@ -454,7 +454,7 @@
       var self=this; this.hkMapType=type;
       try{ localStorage.setItem('hkBaseMapType',type); }catch(e){}
       var TILES={
-        default:{tiles:['https://tile.openstreetmap.de/{z}/{x}/{y}.png','https://tile.openstreetmap.org/{z}/{x}/{y}.png'],attr:'© OpenStreetMap contributors',max:18},
+        default:{tiles:['https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png'],attr:'© OpenStreetMap contributors © CARTO',max:19},
         satellite:{tiles:['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],attr:'Esri World Imagery',max:18},
         terrain:{tiles:['https://tile.opentopomap.org/{z}/{x}/{y}.png'],attr:'© OpenTopoMap (CC-BY-SA)',max:17}
       };
@@ -502,6 +502,47 @@
           self.gl.addLayer({id:'hk-osm-layer',type:'raster',source:'hk-osm'},before2||undefined);
         }catch(e){}
       });
+    };
+
+    /* v8.6 blank-map guard: if default tiles fail (provider blocks
+       the app / no route), swap the whole source to the next
+       provider instead of leaving a beige blank map forever. */
+    MapWrap.prototype.hkTileFallback = function(){
+      var self=this;
+      if(self._hkTileWatch) return; self._hkTileWatch=true;
+      self._hkTileProviders=[
+        ['https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png','© OpenStreetMap contributors © CARTO'],
+        ['https://tile.openstreetmap.org/{z}/{x}/{y}.png','© OpenStreetMap contributors'],
+        ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}','Esri World Street Map'],
+        ['https://basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png','© OpenStreetMap contributors © CARTO']];
+      self._hkTileIdx=0; self._hkTileErrs=0; self._hkTileOk=false;
+      function swap(){
+        if(self.hkMapType && self.hkMapType!=='default') return;
+        if(self._hkTileIdx>=self._hkTileProviders.length-1) return;
+        self._hkTileIdx++; self._hkTileErrs=0; self._hkTileOk=false;
+        var cfg=self._hkTileProviders[self._hkTileIdx];
+        self.whenLoaded(function(){ try{
+          var before=null, ls=(self.gl.getStyle().layers||[]);
+          for(var j=0;j<ls.length;j++){ if(ls[j].id!=='hk-bg'&&ls[j].id!=='hk-osm-layer'){before=ls[j].id;break;} }
+          if(self.gl.getLayer('hk-osm-layer')) self.gl.removeLayer('hk-osm-layer');
+          if(self.gl.getSource('hk-osm')) self.gl.removeSource('hk-osm');
+          self.gl.addSource('hk-osm',{type:'raster',tiles:[cfg[0]],tileSize:256,maxzoom:19,attribution:cfg[1]});
+          self.gl.addLayer({id:'hk-osm-layer',type:'raster',source:'hk-osm'},before||undefined);
+          try{ self.gl.resize(); self.gl.triggerRepaint(); }catch(e){}
+        }catch(e){} });
+      }
+      try{
+        self.gl.on('error',function(e){
+          if(e&&e.sourceId==='hk-osm'&&!self._hkTileOk){
+            self._hkTileErrs++; if(self._hkTileErrs>=5) swap();
+          }});
+        self.gl.on('sourcedata',function(e){
+          if(e&&e.sourceId==='hk-osm'&&e.isSourceLoaded&&e.tile){ self._hkTileOk=true; self._hkTileErrs=0; }});
+      }catch(e){}
+      /* no tile at all within 8s of load = swap provider */
+      self.whenLoaded(function(){ setTimeout(function(){
+        try{ if(!self._hkTileOk && !(self.gl.isSourceLoaded&&self.gl.isSourceLoaded('hk-osm'))) swap(); }catch(e){}
+      },8000); });
     };
     MapWrap.prototype.hkAddLayersControl = function(){
       var self=this, host=null;
@@ -1795,7 +1836,7 @@
     if(map || typeof L === 'undefined') return;
     el.map.style.display = 'block';
     map = L.map('vMap');
-    L.tileLayer('https://tile.openstreetmap.de/{z}/{x}/{y}.png', {
+    L.tileLayer('https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png', {
       maxZoom: 18,
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors'
     }).addTo(map);
