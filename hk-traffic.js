@@ -426,6 +426,39 @@
       clear:function(){ try{ if(circle) circle.setMap(null); }catch(e){} }
     };
   }
+
+  /* v7.7 Google Maps link pasted into search: coordinates and
+     plus codes open right here (ring + name, tap map for pin);
+     short links (maps.app.goo.gl) go to the HK app parent,
+     which resolves them natively and drops the pin in HK —
+     never in Google Maps. */
+  function hkPlusDecode(code){
+    var A='23456789CFGHJMPQRVWX',c=String(code).replace('+','').toUpperCase();
+    if(c.length<4)return null;
+    for(var k=0;k<c.length;k++)if(A.indexOf(c[k])<0)return null;
+    var lat=-90,lng=-180,place=20,i=0,last=place;
+    while(i+1<c.length&&i<10){lat+=A.indexOf(c[i])*place;lng+=A.indexOf(c[i+1])*place;
+      last=place;place/=20;i+=2;}
+    var h=last,w=last;
+    while(i<c.length){var v=A.indexOf(c[i]);h/=5;w/=4;
+      lat+=Math.floor(v/4)*h;lng+=(v%4)*w;i++;}
+    return {lat:lat+h/2,lng:lng+w/2};
+  }
+  function hkLinkPlace(q){
+    var m=String(q).match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/)||
+          String(q).match(/@(-?\d+\.\d+),(-?\d+\.\d+)/)||
+          String(q).match(/[?&](?:ll|q|query|destination)=(-?\d+\.\d+),(-?\d+\.\d+)/)||
+          String(q).match(/^geo:(-?\d+\.\d+),(-?\d+\.\d+)/);
+    if(m){var la=parseFloat(m[1]),lo=parseFloat(m[2]);
+      if(isFinite(la)&&isFinite(lo)&&!(la===0&&lo===0))return {lat:la,lng:lo,name:''};}
+    var pm=String(q).toUpperCase().match(/([23456789CFGHJMPQRVWX]{8}\+[23456789CFGHJMPQRVWX]{2,3})/);
+    if(pm){var d=hkPlusDecode(pm[1]);if(d)return {lat:d.lat,lng:d.lng,name:pm[1]};}
+    return null;
+  }
+  function hkIsMapLink(q){
+    return /^(geo:|https?:\/\/)/i.test(q)&&
+      /(maps\.app\.goo\.gl|goo\.gl\/maps|share\.google|maps\.google\.|google\.[a-z.]+\/maps|waze\.com\/ul|^geo:)/i.test(q);
+  }
   function makeSearch(parent,onPlace,getBias){
     var wrap=document.createElement('div');wrap.className='hk-gsearch';
     wrap.innerHTML='<input type="search" placeholder="Search a place…" aria-label="Search a place"><button type="button" aria-label="Search">🔍</button><div class="hk-gsearch-res"></div>';
@@ -444,6 +477,18 @@
         resBox.appendChild(b);});
       resBox.style.display='block';}
     function go(){var q=input.value.trim();if(q.length<2){resBox.style.display='none';return;}
+      if(hkIsMapLink(q)){
+        var lp=hkLinkPlace(q);
+        if(lp){resBox.style.display='none';try{input.blur();}catch(e){}
+          onPlace(lp.lat,lp.lng,lp.name);return;}
+        if(window.parent&&window.parent!==window){
+          showMsg('Opening this link in HK…');
+          try{window.parent.postMessage({type:'hk-map-link',url:q},'*');}catch(e){}
+          return;
+        }
+        showMsg('Paste this link in the HK app search — the pin falls there.');
+        return;
+      }
       var my=++seq;
       /* keep old suggestions on screen (Google-style, no flicker);
          "Searching…" only when nothing is showing yet */
