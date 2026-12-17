@@ -12,10 +12,23 @@
 </head>
 <body>
   <div id="trafficMap" aria-label="Google live traffic map"></div>
-  <script src="../hk-traffic.js?v=95"></script>
+  <script src="../hk-traffic.js?v=96"></script>
   <script>
     (function () {
       var q = new URLSearchParams(location.search);
+      if (q.get('places') === '1') {
+        /* v10.0 search-only service for the driver app base map:
+           no map load, just Google Places name -> address. */
+        window.addEventListener('message', function (e) {
+          var d = e.data || {};
+          if (d.type !== 'hk-places-search') return;
+          HKTraffic.placesSearch(String(d.q || ''), d.bias || null)
+            .then(function (res) {
+              e.source.postMessage({ type: 'hk-places-result', id: d.id, res: res }, '*');
+            });
+        });
+        return;
+      }
       HKTraffic.standalone(document.getElementById('trafficMap'), {
         lat: q.get('lat'),
         lng: q.get('lng'),
