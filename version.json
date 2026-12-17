@@ -1,6 +1,6 @@
 {
-  "versionCode": 71,
-  "versionName": "8.2",
-  "apkUrl": "https://github.com/JAHID-5243/hk_cosmetics/releases/download/v8.2/hk_cosmetics_v1.apk",
-  "notes": "HK v8.2 map moves behind van everywhere, van never disappears"
+  "versionCode": 72,
+  "versionName": "8.3",
+  "apkUrl": "https://github.com/JAHID-5243/hk_cosmetics/releases/download/v8.3/hk_cosmetics_v1.apk",
+  "notes": "HK v8.3 WhatsApp location link opens in HK with pin"
 }
