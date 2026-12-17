@@ -251,8 +251,8 @@
   function vanHtml(van){
     van=van||{};var src=safeImgSrc(van.src),photo=safeImgSrc(van.photo),car=String(van.car||'').slice(0,40);
     var nm=String(van.name||'').slice(0,40);
-    return '<div class="hk-van-wrap"'+(van.offline?' style="opacity:.55;filter:grayscale(1)"':'')+'>'+FALLBACK_VAN+
-      (nm?'<span class="hk-van-name">'+escA(nm)+(van.offline?' ⚫':'')+'</span>':'')+
+    return '<div class="hk-van-wrap"'+(van.offline?' style="opacity:.82;filter:grayscale(1)"':'')+'>'+FALLBACK_VAN+
+      (nm?'<span class="hk-van-name"'+(van.offline?' style="background:#5b6570"':'')+'>'+escA(nm)+(van.offline?' ⚫':'')+'</span>':'')+
       (photo?'<img class="hk-van-photo" src="'+escA(photo)+'" alt="">':'')+
       (car?'<span class="hk-van-plate">'+escA(car)+'</span>':'')+'</div>';
   }
@@ -978,6 +978,28 @@
        Customer viewer keeps auto-follow (van never disappears). */
     var fleetMode = !!(opts.fleet && typeof opts.getFleet === 'function');
     var fleetVans = {}, googleMapsRef = null, zoomPauseUntil = 0;
+    /* v9.9: opening panel jam fits EVERY driver (online, Live
+       OFF, offline grey) in view once; hand drag/zoom/rotate
+       after that stays exactly where the GM put it. */
+    function fitFleetJam(){
+      if(!fleetMode || !googleState || !googleMapsRef) return false;
+      var list=[]; try{ list=opts.getFleet()||[]; }catch(e){}
+      var pts=list.filter(function(q){ return q && isFinite(Number(q.lat)) && isFinite(Number(q.lng)); });
+      if(!pts.length) return false;
+      updateFleet();
+      try{
+        if(googleState.map.setHeading) googleState.map.setHeading(0);
+        zoomGuardUntil = Date.now() + 800; userZoomed = false;
+        if(pts.length===1){ googleState.map.setCenter({lat:Number(pts[0].lat),lng:Number(pts[0].lng)}); googleState.map.setZoom(15); }
+        else{
+          var b=new googleMapsRef.LatLngBounds();
+          pts.forEach(function(q){ b.extend({lat:Number(q.lat),lng:Number(q.lng)}); });
+          googleState.map.fitBounds(b, 60);
+        }
+        if(googleState.traffic) googleState.traffic.setMap(googleState.map);
+      }catch(e){ return false; }
+      return true;
+    }
     function updateFleet(){
       if(!fleetMode || !googleState || !googleMapsRef) return;
       var list=[]; try{ list=opts.getFleet()||[]; }catch(e){}
@@ -998,7 +1020,7 @@
     /* Free-map behaviour: Google map owns its camera. NO repeated
        sync from the base map ever. Follow ON only pans to the dot;
        any hand gesture turns follow OFF permanently until ◎. */
-    var follow = true;
+    var follow = !fleetMode; /* v9.9 panel jam: manual view stays, no follow yank */
     var lastManualAt = 0;
     var gesture = { touching: false };
     var googleMovedByUser = false;
@@ -1033,10 +1055,10 @@
     fsBtn.addEventListener('click', function(){
       var full = container.classList.toggle('hk-full');
       try{ if(full && container.requestFullscreen) container.requestFullscreen().catch(function(){}); else if(!full && document.fullscreenElement) document.exitFullscreen(); }catch(e){}
-      setFollow(true); /* fullscreen = follow van, map moves behind */
-      setTimeout(function(){ try{ if(googleState) window.google.maps.event.trigger(googleState.map,'resize'); }catch(e){} centerOnDot(false); },80);
+      if(fleetMode){ setFollow(false); } else setFollow(true); /* fullscreen = follow van, map moves behind; fleet manual stays */
+      setTimeout(function(){ try{ if(googleState) window.google.maps.event.trigger(googleState.map,'resize'); }catch(e){} if(fleetMode) fitFleetJam(); else centerOnDot(false); },80);
     });
-    document.addEventListener('fullscreenchange', function(){ if(!document.fullscreenElement) container.classList.remove('hk-full'); setFollow(true); setTimeout(function(){ try{ if(googleState) window.google.maps.event.trigger(googleState.map,'resize'); }catch(e){} centerOnDot(false); },80); });
+    document.addEventListener('fullscreenchange', function(){ if(!document.fullscreenElement) container.classList.remove('hk-full'); if(fleetMode){ setFollow(false); } else setFollow(true); setTimeout(function(){ try{ if(googleState) window.google.maps.event.trigger(googleState.map,'resize'); }catch(e){} if(fleetMode) fitFleetJam(); else centerOnDot(false); },80); });
     function setFollow(on) {
       if (!on) { googleMovedByUser = true; lastManualAt = Date.now(); } /* v8.2: was after follow=on, never recorded */
       follow = on;
@@ -1047,6 +1069,7 @@
       recenterBtn.classList.toggle('hk-show', !on && visible);
     }
     recenterBtn.addEventListener('click', function () {
+      if(fleetMode){ setFollow(false); fitFleetJam(); return; } /* v9.9 ◎ = everyone */
       setFollow(true);
       centerOnDot(true);
     });
@@ -1096,7 +1119,7 @@
       if (!visible || !googleState) return;
       updateFleet(); /* v9.3 all drivers, online+offline */
       var view = liveView(map, opts);
-      follower.fix(view, view.heading, view.speed); /* always track, even inspecting */
+      if(!fleetMode) follower.fix(view, view.heading, view.speed); /* fleet: camera never yanked */
       if (dot) {
         if (!follow) { dot.setPosition({ lat: view.lat, lng: view.lng }); dot.setHeading(view.heading); }
         dot.setVan(view.van || vanFromDom());
@@ -1175,13 +1198,13 @@
       if (searchEl) searchEl.style.display = on ? '' : 'none';
       gesture.touching = false; /* no stuck touch across open/close */
       if (follower) follower.setActive(on);
-      if (on) setFollow(true); /* opening Traffic = explicit live view */
+      if (on) setFollow(!fleetMode); /* opening Traffic = explicit live view; fleet fits everyone */
       if (on && googleState) {
         /* The overlay was display:none; let Google measure it again. */
         setTimeout(function () {
           try {
             window.google.maps.event.trigger(googleState.map, 'resize');
-            centerOnDot(true);
+            if(fleetMode) fitFleetJam(); else centerOnDot(true); /* v9.9 all drivers in view */
           } catch (e) {}
         }, 30);
       }
