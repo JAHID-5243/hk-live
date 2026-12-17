@@ -1,6 +1,6 @@
 {
-  "versionCode": 77,
-  "versionName": "8.8",
-  "apkUrl": "https://github.com/JAHID-5243/hk_cosmetics/releases/download/v8.8/hk_cosmetics_v1.apk",
-  "notes": "HK v8.8 base map tiles fixed, no API key map"
+  "versionCode": 78,
+  "versionName": "8.9",
+  "apkUrl": "https://github.com/JAHID-5243/hk_cosmetics/releases/download/v8.9/hk_cosmetics_v1.apk",
+  "notes": "HK v8.9 jam red green lines always on, map moves like Google"
 }
