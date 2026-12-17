@@ -210,7 +210,7 @@
 </div>
 
 <script src="maplibre-gl.js"></script>
-<script src="../hk-traffic.js?v=66"></script>
+<script src="../hk-traffic.js?v=67"></script>
 <script>
   /* v2.0 MAP ENGINE (viewer + panel): MapLibre GL bundled locally
      (no CDN), the same engine + look as the driver app since v1.8.
@@ -649,9 +649,17 @@
       var rot = this.el.querySelector('.hk-truck-rot');
       /* v6.6: side-view van stays UPRIGHT (wheels down, plate readable):
            never sideways/upside-down. Front east-half = mirrored image,
-           slight tilt toward travel. rotation value unchanged. */
-          var _a=(this.rotation-90)*Math.PI/180, _flip=Math.sin(_a)>=0;
-          var _tilt=35*-Math.cos(_a)*(_flip?1:-1);
+           level/straight, no tilt. rotation value unchanged. */
+          var _a=(this.rotation-90)*Math.PI/180;
+          /* v7.1 straight like Google: van LEVEL (0deg, wheels down,
+             plate readable), map rotates heading-up so road/route
+             line runs straight behind it. No diagonal tilt.
+             Flip hysteresis: heading-up rel~0 must not flicker. */
+          if(this._vanFlip==null) this._vanFlip=true;
+          if(Math.sin(_a)>0.18) this._vanFlip=true;
+          else if(Math.sin(_a)<-0.18) this._vanFlip=false;
+          var _flip=this._vanFlip;
+          var _tilt=0;
           if(rot) rot.style.transform='rotate('+_tilt.toFixed(1)+'deg)';
           var _wrap=this.el.querySelector('.hk-van-wrap');
           if(_wrap) _wrap.classList.toggle('hk-van-flip',_flip);
