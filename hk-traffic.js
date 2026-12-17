@@ -840,14 +840,14 @@
     function down(x, y, id) {
       pointers[id] = { x: x, y: y };
       if (count() === 1) { startX = x; startY = y; tapAt = Date.now(); tapMoved = false; tapMulti = false; }
-      state.touching = true; state.touchAt = Date.now();
+      state.touching = true; state.touchAt = Date.now(); if (count() === 1) state.dragging = false; /* v9.0: finger resting on map must NOT freeze camera (Google-like); only a real drag pauses */
       if (count() > 1) { tapMulti = true; /* pinch zoom: follow stays, van centred */ }
     }
     function move(x, y, id) {
       if (!pointers[id]) return;
       pointers[id] = { x: x, y: y }; state.touchAt = Date.now();
       if (Math.hypot(x - startX, y - startY) > 14) tapMoved = true;
-      if (count() === 1 && Math.hypot(x - startX, y - startY) > 12) onManual(); /* drag only; pinch keeps follow */
+      if (count() === 1 && Math.hypot(x - startX, y - startY) > 12) { state.dragging = true; state.dragAt = Date.now(); onManual(); } /* drag only; pinch keeps follow */
     }
     function up(id, x, y, cancelled) {
       var wasSingle = count() === 1 && !!pointers[id];
@@ -861,7 +861,7 @@
         startX = rest.x; startY = rest.y; tapMoved = true;
       }
       if (count() === 0) {
-        state.touching = false;
+        state.touching = false; state.dragging = false;
         /* Short single-finger tap only: drag/pinch/long-press no pin.
            Exact release point (falls back to down point). */
         if (!cancelled && wasSingle && !tapMulti && !tapMoved &&
@@ -882,12 +882,12 @@
        wipes `pointers`, so the tap was never seen and no pin ever
        dropped. Bubble runs after the overlay handler; it only
        clears state when the finger was released outside. */
-    window.addEventListener('pointerup',function(){pointers={};state.touching=false;},false);
-    window.addEventListener('pointercancel',function(){pointers={};state.touching=false;},false);
+    window.addEventListener('pointerup',function(){pointers={};state.touching=false;state.dragging=false;},false);
+    window.addEventListener('pointercancel',function(){pointers={};state.touching=false;state.dragging=false;},false);
     /* Finger released outside the iframe / app switched: touching
        must never stick, or the camera freezes and the van leaves. */
-    window.addEventListener('blur',function(){pointers={};state.touching=false;},false);
-    document.addEventListener('visibilitychange',function(){if(document.hidden){pointers={};state.touching=false;}},false);
+    window.addEventListener('blur',function(){pointers={};state.touching=false;state.dragging=false;},false);
+    document.addEventListener('visibilitychange',function(){if(document.hidden){pointers={};state.touching=false;state.dragging=false;}},false);
     if (typeof window !== 'undefined' && window.PointerEvent) return;
     el.addEventListener('touchstart', function (e) {
       for (var i = 0; i < e.changedTouches.length; i++) {
@@ -1026,7 +1026,7 @@
     var follower = makeFollower(function (pos, heading) {
       if (!visible || !googleState || !follow) return;
       if (dot) dot.setPositionExact(pos, heading); /* van = smoothed pos */
-      if (gesture.touching) { camLastT = 0; return; } /* pinch/tap: never fight the hand */
+      if (gesture.dragging) { camLastT = 0; return; } /* pinch/tap: never fight the hand */
       var now = Date.now();
       var dt = camLastT ? Math.min(100, Math.max(1, now - camLastT)) : 16.7; camLastT = now;
       camCur = camStep(camCur, pos, dt); /* map glides behind, van centred */
@@ -1052,11 +1052,20 @@
       /* v8.7 jam-stuck guard: a lost pointerup must never freeze
          the camera forever; stale touch clears itself. */
       if (gesture.touching && Date.now() - (gesture.touchAt || 0) > 2500)
-        gesture.touching = false;
-      if (gesture.touching) lastManualAt = Date.now();
+        { gesture.touching = false; gesture.dragging = false; }
+      if (gesture.dragging) lastManualAt = Date.now();
+      /* v9.0 edge guarantee: van near edge/off screen + no real
+         drag = follow resumes NOW, pin/search/manual timers
+         cannot let it disappear. */
+      if (!gesture.dragging && vanOffScreen(googleState.map, view) &&
+          Date.now() - lastManualAt > 1000) {
+        searchPlace = null; if (searchHi) searchHi.clear();
+        if (!follow) setFollow(true);
+        centerOnDot(false);
+      }
       /* v8.7: camera guarantee - even if rAF/follower stalls in
          the iframe, follow keeps the van centred on every tick. */
-      if (follow && !gesture.touching) {
+      if (follow && !gesture.dragging) {
         try {
           /* v8.9 Google-like: jam lines on, street zoom (at city
              zoom the map looks stuck), van never off centre. */
@@ -1077,7 +1086,7 @@
       /* v8.2: hand pause is brief everywhere - 4s after release
          follow resumes by itself (12s if inspecting a search
          place), so the map moves behind and van never disappears. */
-      if (!follow && !gesture.touching &&
+      if (!follow && !gesture.dragging &&
           ((!searchPlace && Date.now() - lastManualAt > 4000) ||
            Date.now() - lastManualAt > 8000)) {
         searchPlace = null; if (searchHi) searchHi.clear();
@@ -1251,7 +1260,7 @@
       var follower2 = makeFollower(function (pos, heading) {
         if (!follow2) return;
         dot2.setPositionExact(pos, heading); /* van = smoothed pos */
-        if (gesture2.touching) { camLastT2 = 0; return; } /* pinch/tap: never fight the hand */
+        if (gesture2.dragging) { camLastT2 = 0; return; } /* pinch/tap: never fight the hand */
         var now = Date.now();
         var dt = camLastT2 ? Math.min(100, Math.max(1, now - camLastT2)) : 16.7; camLastT2 = now;
         camCur2 = camStep(camCur2, pos, dt); /* map glides behind, van centred */
@@ -1460,12 +1469,21 @@
            15s and no pin card open, come back to the van — while
            driving it must never just disappear. ◎ resumes sooner. */
         if (gesture2.touching && Date.now() - (gesture2.touchAt || 0) > 2500)
-          gesture2.touching = false;
-        if (gesture2.touching) lastManualAt2 = Date.now();
+          { gesture2.touching = false; gesture2.dragging = false; }
+        if (gesture2.dragging) lastManualAt2 = Date.now();
+        /* v9.0 edge guarantee (video 2026-12-17: van drove
+           straight off the top of a still jam map): van near
+           edge/off screen + no real drag = follow NOW. */
+        if (!gesture2.dragging && vanOffScreen(state.map, lastPos) &&
+            Date.now() - lastManualAt2 > 1000) {
+          searchPlace2 = null; searchHi2.clear();
+          if (!follow2) setFollow2(true);
+          centerOnDot2(data.heading, false);
+        }
         /* v8.7: pin/search pause is capped - jam map must move. */
         if (!follow2 && pinPos && Date.now() - (pinPos.at || 0) > 20000)
           setFollow2(true);
-        if (follow2 && !gesture2.touching) {
+        if (follow2 && !gesture2.dragging) {
           try {
             /* v8.9 Google-like: jam lines on, street zoom, centred */
             if (state.trafficOn && state.traffic &&
@@ -1484,7 +1502,7 @@
         /* v8.2: 4s after finger release follow resumes itself
            (pin card open = only pause; search place 12s). Map
            moves behind, van centred, never disappears. */
-        if (!follow2 && !gesture2.touching && !pinPos &&
+        if (!follow2 && !gesture2.dragging && !pinPos &&
             ((!searchPlace2 && Date.now() - lastManualAt2 > 4000) ||
              Date.now() - lastManualAt2 > 8000)) {
           searchPlace2 = null; searchHi2.clear();
@@ -1492,6 +1510,27 @@
         }
       });
       setFollow2(true); /* start following: ◎ hidden, van centred */
+      /* v9.0: independent 700ms guard - even if parent GPS
+         messages or rAF stall, a van at the edge recentres. */
+      setInterval(function () {
+        if (gesture2.dragging) return;
+        if (gesture2.touching && Date.now() - (gesture2.touchAt || 0) > 2500)
+          { gesture2.touching = false; gesture2.dragging = false; }
+        try {
+          if (vanOffScreen(state.map, lastPos) &&
+              Date.now() - lastManualAt2 > 1000) {
+            if (!follow2) setFollow2(true);
+            centerOnDot2(null, false);
+          } else if (follow2) {
+            var cc3 = state.map.getCenter();
+            if (cc3) {
+              var dy3 = (lastPos.lat - cc3.lat()) * 111320;
+              var dx3 = (lastPos.lng - cc3.lng()) * 111320 * Math.cos(lastPos.lat * Math.PI / 180);
+              if (Math.hypot(dx3, dy3) > 25) centerOnDot2(null, false);
+            }
+          }
+        } catch (e) {}
+      }, 700);
       return state;
     }).catch(function () {
       message.textContent = 'Google traffic could not load. Close this view and use the live delivery map.';
