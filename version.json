@@ -1,1 +1,6 @@
-{"versionCode": 60, "versionName": "7.1", "apkUrl": "https://github.com/JAHID-5243/hk_cosmetics/releases/download/v7.1/hk_cosmetics_v1.apk", "notes": "Map follows smoothly, van straight and centred on the road line. Please update."}
+{
+  "versionCode": 61,
+  "versionName": "7.2",
+  "apkUrl": "https://github.com/JAHID-5243/hk_cosmetics/releases/download/v7.2/hk_cosmetics_v1.apk",
+  "notes": "Search finds shop names like Al Manhal cosmetics, tap result for pin and route. Please update."
+}
