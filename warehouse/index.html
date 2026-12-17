@@ -209,7 +209,7 @@
 </div>
 
 <script src="maplibre-gl.js"></script>
-<script src="../hk-traffic.js?v=88"></script>
+<script src="../hk-traffic.js?v=89"></script>
 <script>
   /* v2.0 MAP ENGINE (viewer + panel): MapLibre GL bundled locally
      (no CDN), the same engine + look as the driver app since v1.8.
@@ -1579,7 +1579,7 @@
       });
       mapCtls.setLiveOn(true);
     }
-    if(window.HKTraffic) HKTraffic.attach(map, document.getElementById('fleetMap'), { sharedPlaces: true, getLive: function(){ var p=null,now=Date.now(); for(var i=0;i<lastPeople.length;i++){ var q=lastPeople[i]; if(typeof q.lat!=='number'||typeof q.lng!=='number') continue; if(followId && q.id===followId){p=q;break;} if(!p && q.delivering && isConnected(q,now)) p=q; } if(!p) for(var j=0;j<lastPeople.length;j++){ var r=lastPeople[j]; if(typeof r.lat==='number'&&typeof r.lng==='number'&&isConnected(r,now)){p=r;break;} } if(!p) for(var k=0;k<lastPeople.length;k++){ var u=lastPeople[k]; if(typeof u.lat==='number'&&typeof u.lng==='number'){p=u;break;} } return p ? {lat:p.lat,lng:p.lng,heading:(personHeading[p.id]!=null?personHeading[p.id]:p.heading),speed:p.speedKmh,van:{photo:p.photo||'',car:p.carNumber||''}} : null; } }); /* v9.2 jam van always: selected > delivering > online > any */
+    if(window.HKTraffic) HKTraffic.attach(map, document.getElementById('fleetMap'), { sharedPlaces: true, fleet: true, getFleet: function(){ var now=Date.now(); return lastPeople.filter(function(q){ return q && q.id && typeof q.lat==='number' && typeof q.lng==='number'; }).map(function(q){ return { id:q.id, lat:q.lat, lng:q.lng, heading:(personHeading[q.id]!=null?personHeading[q.id]:q.heading), online:isConnected(q,now), name:q.name||'', photo:q.photo||'', car:q.carNumber||'' }; }); }, getLive: function(){ var p=null,now=Date.now(); for(var i=0;i<lastPeople.length;i++){ var q=lastPeople[i]; if(typeof q.lat!=='number'||typeof q.lng!=='number') continue; if(followId && q.id===followId){p=q;break;} if(!p && q.delivering && isConnected(q,now)) p=q; } if(!p) for(var j=0;j<lastPeople.length;j++){ var r=lastPeople[j]; if(typeof r.lat==='number'&&typeof r.lng==='number'&&isConnected(r,now)){p=r;break;} } if(!p) for(var k=0;k<lastPeople.length;k++){ var u=lastPeople[k]; if(typeof u.lat==='number'&&typeof u.lng==='number'){p=u;break;} } return p ? {lat:p.lat,lng:p.lng,heading:(personHeading[p.id]!=null?personHeading[p.id]:p.heading),speed:p.speedKmh,van:{photo:p.photo||'',car:p.carNumber||''}} : null; } }); /* v9.2 jam van always: selected > delivering > online > any */
     /* v8.4 shared customer places: orange stars on panel map */
     (function(){ var sharedMk={}; function loadShared(){
       fetch(HK_FIREBASE_BASE + '/live/hk-shared-places-v1.json').then(function(r){return r.ok?r.json():null;})
@@ -2126,15 +2126,7 @@
       var _on = lastPeople.filter(function(p){ return isConnected(p, now) && typeof p.lat === 'number'; });
       if(_on.length === 1 && !followId) followId = _on[0].id; /* v9.2 one online driver: follow like app */
       else fitFleet();
-    } else if(map && followId && followPaused && followManualAt && Date.now()-followManualAt>4000){
-      var _fp=null; lastPeople.forEach(function(p){ if(p.id===followId) _fp=p; });
-      if(_fp && typeof _fp.lat==='number' && map.gl){
-        /* v8.2: resume 4s after release, edge or not - van never lost */
-        { followPaused=false; followManualAt=0; map.hkFollowOff=false; map.hkGestureUntil=0; map.hkGestureActive=false; map.hkGestureTypes={};
-          if(mapCtls) mapCtls.setLiveOn(true);
-          map.hkEaseCamera({lat:_fp.lat,lng:_fp.lng,duration:700,linear:true,force:true,bearing:(personHeading[followId]==null?map.hkBearing():personHeading[followId]),paddingTop:Math.round(((map.gl && map.gl.getContainer && map.gl.getContainer().clientHeight) || 600) * 0.44)}); } /* v9.1 lower-third */
-      }
-    }
+    } /* v9.3 panel manual drag/zoom STAYS until Live tap or driver tap: no 4s auto-resume yank */
     if(map && fleetFitted && followId && !followPaused){
       var fp = null;
       lastPeople.forEach(function(p){ if(p.id === followId) fp = p; });
