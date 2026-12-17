@@ -27,9 +27,12 @@
       '.hk-traffic-btn:disabled{opacity:.65;cursor:wait}',
       '.hk-traffic-overlay{position:absolute;inset:0;z-index:40;display:none;background:#e8e4e6;touch-action:none;overscroll-behavior:none}',
       '.hk-traffic-open .hk-layers-btn,.hk-traffic-open .hk-layers-panel,.hk-traffic-open .hk-marker,.hk-traffic-open .maplibregl-marker,.hk-traffic-open .maplibregl-popup,.hk-traffic-open .hk-map-ctls,.hk-traffic-open .maplibregl-ctrl,.hk-traffic-open .map-search,.hk-traffic-open #speedPill{display:none!important}',
-      '.hk-traffic-recenter{position:absolute;right:12px;bottom:44px;z-index:50;display:none;width:44px;height:44px;border:none;border-radius:50%;background:#fff;color:#1a73e8;font-size:22px;box-shadow:0 2px 10px rgba(0,0,0,.35);cursor:pointer}',
+      '.hk-ctl-stack{position:absolute;right:12px;top:64px;z-index:999;display:none;flex-direction:column;gap:12px;align-items:center}',
+      '.hk-traffic-open .hk-ctl-stack,.hk-ctl-stack.hk-always{display:flex}',
+      '.hk-traffic-open .hk-traffic-btn{top:auto;bottom:64px}',
+      '.hk-traffic-recenter{position:static;flex:none;display:none;width:44px;height:44px;border:none;border-radius:50%;background:#fff;color:#1a73e8;font-size:22px;box-shadow:0 2px 10px rgba(0,0,0,.35);cursor:pointer}',
       '.hk-traffic-recenter.hk-show{display:block}',
-      '.hk-traffic-fs{position:absolute;right:12px;top:118px;z-index:999;display:none;width:44px;height:44px;border:none;border-radius:50%;background:#fff;color:#173a35;font-size:20px;box-shadow:0 2px 10px rgba(0,0,0,.35);cursor:pointer}',
+      '.hk-traffic-fs{position:static;flex:none;display:none;width:44px;height:44px;border:none;border-radius:50%;background:#fff;color:#173a35;font-size:20px;box-shadow:0 2px 10px rgba(0,0,0,.35);cursor:pointer}',
       '.hk-traffic-fs.hk-show{display:block}',
       '.hk-full{position:fixed!important;inset:0!important;z-index:9999!important;width:100%!important;height:100%!important;background:#fff}',
       '.hk-traffic-overlay.hk-show{display:block}',
@@ -54,8 +57,8 @@
       '.hk-gsearch input{flex:1;min-width:0;height:38px;border:none;border-radius:999px;padding:0 14px;font-size:15px;box-shadow:0 2px 10px rgba(0,0,0,.35);outline:none}',
       '.hk-van-flip>img{transform:scaleX(-1)}',
       '.hk-van-flip .hk-van-photo{left:auto;right:18px}',
-      '.hk-layers-btn{position:absolute;right:12px;bottom:96px;z-index:60;width:44px;height:44px;border:none;border-radius:50%;background:#fff;color:#173a35;font-size:20px;box-shadow:0 2px 10px rgba(0,0,0,.35);cursor:pointer}',
-      '.hk-layers-panel{position:absolute;right:12px;bottom:148px;z-index:61;display:none;background:#fff;border-radius:14px;padding:10px;box-shadow:0 2px 14px rgba(0,0,0,.4);font:700 14px system-ui,sans-serif;color:#173a35;min-width:190px}',
+      '.hk-layers-btn{position:static;flex:none;width:44px;height:44px;border:none;border-radius:50%;background:#fff;color:#173a35;font-size:20px;box-shadow:0 2px 10px rgba(0,0,0,.35);cursor:pointer}',
+      '.hk-layers-panel{position:absolute;right:68px;top:64px;z-index:1000;display:none;background:#fff;border-radius:14px;padding:10px;box-shadow:0 2px 14px rgba(0,0,0,.4);font:700 14px system-ui,sans-serif;color:#173a35;min-width:190px}',
       '.hk-layers-panel.hk-show{display:block}',
       '.hk-layers-panel button{display:block;width:100%;text-align:left;border:none;background:none;padding:10px 8px;border-radius:9px;font:inherit;cursor:pointer;color:#173a35}',
       '.hk-layers-panel button.hk-on{background:#e3f0ff;color:#0b5fa5}',
@@ -172,9 +175,9 @@
       heading: normalizeHeading(view.heading),
       gestureHandling: 'greedy',
       mapTypeControl: false,
-      streetViewControl: true,
-      fullscreenControl: true,
-      zoomControl: true,
+      streetViewControl: false, /* pegman duplicated layers Street View + overlapped our buttons */
+      fullscreenControl: false, /* our own ⛶ in the spaced stack */
+      zoomControl: false, /* pinch / double-tap zoom; native +/- overlapped stack */
       clickableIcons: false,
       headingInteractionEnabled: true,
       tiltInteractionEnabled: true
@@ -301,7 +304,7 @@
   /* v6.6 Google map types: Default / Satellite (hybrid, labels) /
      Terrain / Traffic on-off / Street View / Raised buildings
      (45° tilt). Choice remembered. */
-  function makeLayers(parent, maps, state, onMsg) {
+  function makeLayers(parent, maps, state, onMsg, panelParent) {
     var btn = document.createElement('button');
     btn.type = 'button'; btn.className = 'hk-layers-btn'; btn.textContent = '🗺️';
     btn.title = 'Map type'; btn.setAttribute('aria-label', 'Map type');
@@ -364,7 +367,7 @@
       btn.addEventListener(ev, function (e) { e.stopPropagation(); }, true);
       panel.addEventListener(ev, function (e) { e.stopPropagation(); }, true);
     });
-    parent.appendChild(btn); parent.appendChild(panel);
+    parent.appendChild(btn); (panelParent || parent).appendChild(panel);
     return { btn: btn, panel: panel,
       setVisible: function (on) {
         btn.style.display = on ? '' : 'none';
@@ -558,12 +561,15 @@
     recenterBtn.textContent = '◎';
     recenterBtn.title = 'Back to live position';
     recenterBtn.setAttribute('aria-label', 'Back to live position');
-    container.appendChild(recenterBtn);
+    var ctlStack = document.createElement('div');
+    ctlStack.className = 'hk-ctl-stack';
+    container.appendChild(ctlStack);
     var fsBtn = document.createElement('button');
     fsBtn.type='button'; fsBtn.className='hk-traffic-fs'; fsBtn.textContent='⛶';
     fsBtn.title='Full screen'; fsBtn.setAttribute('aria-label','Full screen');
     fsBtn.classList.add('hk-show'); /* customer/panel: always visible */
-    container.appendChild(fsBtn);
+    ctlStack.appendChild(fsBtn);
+    ctlStack.appendChild(recenterBtn);
     fsBtn.addEventListener('click', function(){
       var full = container.classList.toggle('hk-full');
       try{ if(full && container.requestFullscreen) container.requestFullscreen().catch(function(){}); else if(!full && document.fullscreenElement) document.exitFullscreen(); }catch(e){}
@@ -694,7 +700,8 @@
             try { googleState.map.setCenter({ lat: lat, lng: lng }); googleState.map.setZoom(TRAFFIC_ZOOM); } catch (e) {}
           });
           routeDrawer = makeRouteDrawer(maps, googleState.map);
-          layersCtl = makeLayers(container, maps, googleState, showMessage);
+          layersCtl = makeLayers(ctlStack, maps, googleState, showMessage, container);
+          ctlStack.insertBefore(layersCtl.btn, recenterBtn); /* fs / layers / recenter, 12px gaps */
           if (pendingRoute) routeDrawer.update(pendingRoute.route, pendingRoute.stops, pendingRoute.opts);
           maps.event.addListener(googleState.map, 'dragstart', function () { setFollow(false); });
           /* zoom is never set programmatically after open, so any
@@ -778,17 +785,20 @@
         showPin(lat, lng);
       });
       var routeDrawer2 = makeRouteDrawer(maps, state.map);
-      makeLayers(container.parentNode, maps, state, function (t) {
+      var ctlStack2 = document.createElement('div');
+      ctlStack2.className = 'hk-ctl-stack hk-always';
+      container.parentNode.appendChild(ctlStack2);
+      makeLayers(ctlStack2, maps, state, function (t) {
         message.textContent = t; message.classList.add('hk-show');
         setTimeout(function () { message.classList.remove('hk-show'); }, 5000);
-      });
+      }, container.parentNode);
       var recenter2 = document.createElement('button');
       recenter2.type = 'button';
       recenter2.className = 'hk-traffic-recenter';
       recenter2.textContent = '◎';
       recenter2.title = 'Back to live position';
       recenter2.setAttribute('aria-label', 'Back to live position');
-      container.parentNode.appendChild(recenter2);
+      ctlStack2.appendChild(recenter2);
       function setFollow2(on) {
         follow2 = on;
         recenter2.classList.toggle('hk-show', !on);
