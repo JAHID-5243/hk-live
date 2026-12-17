@@ -209,7 +209,7 @@
 </div>
 
 <script src="maplibre-gl.js"></script>
-<script src="../hk-traffic.js?v=75"></script>
+<script src="../hk-traffic.js?v=76"></script>
 <script>
   /* v2.0 MAP ENGINE (viewer + panel): MapLibre GL bundled locally
      (no CDN), the same engine + look as the driver app since v1.8.
@@ -1219,8 +1219,8 @@
   function smoothSpeedFor(p){
     if(typeof p.speedKmh !== 'number') return null;
     var st = personSpeed[p.id];
-    if(!st){ st = personSpeed[p.id] = { shown: Math.max(0,p.speedKmh), target: Math.max(0,p.speedKmh), lastT: Date.now() }; }
-    st.target = Math.max(0, p.speedKmh);
+    if(!st){ st = personSpeed[p.id] = { shown: Math.min(160,Math.max(0,p.speedKmh)), target: Math.min(160,Math.max(0,p.speedKmh)), lastT: Date.now() }; }
+    st.target = Math.min(160, Math.max(0, p.speedKmh)); if(st.target < 3) st.target = 0;
     return Math.round(st.shown);
   }
   setInterval(function(){
