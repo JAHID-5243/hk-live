@@ -49,16 +49,15 @@
       '.hk-pin-card .hk-pin-row{display:flex;gap:8px}',
       '.hk-pin-card button{flex:1;min-height:48px;border:none;border-radius:10px;font-weight:800;font-size:15px;cursor:pointer}',
       '.hk-pin-save{background:#0b5fa5;color:#fff}.hk-pin-del{background:#1a73e8;color:#fff}.hk-pin-cancel{background:#eee;color:#333}',
-      '.hk-gvan{position:absolute;width:84px;height:45px;pointer-events:none;z-index:999;will-change:transform}',
-      '.hk-gvan-rot{width:84px;height:45px;transform-origin:50% 50%}',
-      '.hk-van-wrap{position:relative;width:84px;height:45px;line-height:1}',
-      '.hk-van-photo{position:absolute;left:18px;top:3px;width:21px;height:21px;border-radius:50%;object-fit:cover;border:1.5px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.45);background:#dfeae8}',
-      '.hk-van-plate{position:absolute;left:50%;bottom:-10px;transform:translateX(-50%);width:max-content;max-width:118px;white-space:normal;word-break:break-word;text-align:center;background:#fff;color:#111;border:1.5px solid #333;border-radius:3px;padding:1px 5px;font-size:8px;font-weight:900;letter-spacing:.3px;line-height:1.25;box-shadow:0 1px 4px rgba(0,0,0,.45)}',
+      '.hk-gvan{position:absolute;width:84px;height:84px;pointer-events:none;z-index:999;will-change:transform}',
+      '.hk-gvan-rot{width:84px;height:84px;transform-origin:50% 50%}',
+      '.hk-van-wrap{position:relative;width:84px;height:84px;line-height:1}',
+      '.hk-van-top{position:absolute;left:21px;top:4px;display:block;transform-origin:50% 50%;transition:transform .3s ease;filter:drop-shadow(0 3px 3px rgba(15,23,42,.35))}',
+      '.hk-van-photo{position:absolute;left:58px;top:2px;z-index:3;width:21px;height:21px;border-radius:50%;object-fit:cover;border:1.5px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.45);background:#dfeae8}',
+      '.hk-van-plate{position:absolute;left:50%;bottom:-2px;transform:translateX(-50%);width:max-content;max-width:118px;white-space:normal;word-break:break-word;text-align:center;background:#fff;color:#111;border:1.5px solid #333;border-radius:3px;padding:1px 5px;font-size:8px;font-weight:900;letter-spacing:.3px;line-height:1.25;box-shadow:0 1px 4px rgba(0,0,0,.45)}',
       '.hk-speed-pill{position:absolute;left:12px;bottom:12px;z-index:50;pointer-events:none;background:rgba(10,40,35,.88);color:#fff;border-radius:999px;padding:6px 13px;font:800 15px system-ui,sans-serif;box-shadow:0 2px 10px rgba(0,0,0,.35)}',
       '.hk-gsearch{position:absolute;top:8px;left:8px;right:64px;z-index:50;display:flex;gap:6px}',
       '.hk-gsearch input{flex:1;min-width:0;height:38px;border:none;border-radius:999px;padding:0 14px;font-size:15px;box-shadow:0 2px 10px rgba(0,0,0,.35);outline:none}',
-      '.hk-van-flip>img{transform:scaleX(-1)}',
-      '.hk-van-flip .hk-van-photo{left:auto;right:18px}',
       '.hk-layers-btn{position:static;flex:none;width:44px;height:44px;border:none;border-radius:50%;background:#fff;color:#173a35;font-size:20px;box-shadow:0 2px 10px rgba(0,0,0,.35);cursor:pointer}',
       '.hk-layers-panel{position:absolute;right:68px;top:64px;z-index:1000;display:none;background:#fff;border-radius:14px;padding:10px;box-shadow:0 2px 14px rgba(0,0,0,.4);font:700 14px system-ui,sans-serif;color:#173a35;min-width:190px}',
       '.hk-layers-panel.hk-show{display:block}',
@@ -215,16 +214,15 @@
 
 
 
-  /* HK van marker (same van as base map: photo on glass, plate
-     number only) replacing the blue dot. One marker only, smooth
-     glide between GPS fixes, heading rotation (photo front faces
-     LEFT, so rot = heading - mapHeading + 90). */
-  var FALLBACK_VAN = '<svg width="84" height="45" viewBox="0 0 84 45"><rect x="22" y="6" width="58" height="30" rx="3" fill="#fff" stroke="#173a35" stroke-width="2"/><path d="M22 12 L8 20 L4 30 L4 36 L22 36 Z" fill="#dfeae8" stroke="#173a35" stroke-width="2"/><text x="51" y="25" font-size="11" font-weight="900" fill="#0b5fa5" text-anchor="middle">HK</text><circle cx="18" cy="38" r="5" fill="#222"/><circle cx="66" cy="38" r="5" fill="#222"/></svg>';
+  /* HK van marker v7.8: top-down van (nose up), photo badge,
+     plate number only. One marker only, smooth glide; nose
+     rotates heading-mapHeading, along the road like Google. */
+  var FALLBACK_VAN = '<svg class="hk-van-top" width="42" height="76" viewBox="0 0 42 76" aria-hidden="true"><ellipse cx="21" cy="40" rx="17" ry="34" fill="rgba(15,23,42,.28)"/><rect x="1" y="13" width="6" height="13" rx="2" fill="#1f2937"/><rect x="35" y="13" width="6" height="13" rx="2" fill="#1f2937"/><rect x="1" y="51" width="6" height="13" rx="2" fill="#1f2937"/><rect x="35" y="51" width="6" height="13" rx="2" fill="#1f2937"/><rect x="5" y="3" width="32" height="70" rx="9" fill="#ffffff" stroke="#173a35" stroke-width="2"/><path d="M9 18 Q21 8 33 18 L32 27 L10 27 Z" fill="#263746"/><rect x="8" y="29" width="4" height="18" rx="2" fill="#9fc3cf"/><rect x="30" y="29" width="4" height="18" rx="2" fill="#9fc3cf"/><rect x="10" y="62" width="22" height="6" rx="2" fill="#9fc3cf"/><circle cx="11" cy="7" r="2.4" fill="#ffe58a"/><circle cx="31" cy="7" r="2.4" fill="#ffe58a"/><rect x="8" y="50" width="26" height="4" fill="#0b5fa5"/><text x="21" y="45" font-size="12" font-weight="900" fill="#0b5fa5" text-anchor="middle">HK</text></svg>';
   function escA(v){return String(v==null?'':v).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');}
   function safeImgSrc(v){v=String(v||'');return /^(data:image\/|https:\/\/)/.test(v)?v:'';}
   function vanHtml(van){
     van=van||{};var src=safeImgSrc(van.src),photo=safeImgSrc(van.photo),car=String(van.car||'').slice(0,40);
-    return '<div class="hk-van-wrap">'+(src?'<img src="'+escA(src)+'" width="84" height="45" alt="" draggable="false" style="display:block;filter:drop-shadow(0 3px 3px rgba(15,23,42,.35))">':FALLBACK_VAN)+
+    return '<div class="hk-van-wrap">'+FALLBACK_VAN+
       (photo?'<img class="hk-van-photo" src="'+escA(photo)+'" alt="">':'')+
       (car?'<span class="hk-van-plate">'+escA(car)+'</span>':'')+'</div>';
   }
@@ -232,7 +230,7 @@
     var el=document.createElement('div');el.className='hk-gvan';
     var rot=document.createElement('div');rot.className='hk-gvan-rot';rot.innerHTML=vanHtml({});el.appendChild(rot); /* van visible from first frame */
     var cur={lat:pos.lat,lng:pos.lng},target={lat:pos.lat,lng:pos.lng};
-    var curH=normalizeHeading(heading||0),targetH=curH,vanSig='',raf=null,lastT=0,vanFlip=null;
+    var curH=normalizeHeading(heading||0),targetH=curH,vanSig='',raf=null,lastT=0;
     var overlay=new maps.OverlayView();
     overlay.onAdd=function(){var panes=overlay.getPanes();(panes.overlayMouseTarget||panes.overlayLayer).appendChild(el);};
     overlay.onRemove=function(){if(el.parentNode)el.parentNode.removeChild(el);};
@@ -240,20 +238,15 @@
       var proj=overlay.getProjection();if(!proj)return;
       var pt=proj.fromLatLngToDivPixel(new maps.LatLng(cur.lat,cur.lng));if(!pt)return;
       var mh=0;try{mh=(typeof gmap.getHeading==='function'&&gmap.getHeading())||0;}catch(e){}
-      el.style.transform='translate('+(pt.x-42)+'px,'+(pt.y-22)+'px)';
-      /* v7.1 straight like Google: van LEVEL (0deg, wheels down,
-         plate readable); follower rotates map heading-up so the
-         road/route line runs straight behind the centred van.
-         No diagonal tilt. Flip hysteresis so heading-up (rel~0)
-         never flickers front left/right. */
-      var _a=(curH-mh)*Math.PI/180;
-      if(vanFlip==null) vanFlip=true;
-      if(Math.sin(_a)>0.18) vanFlip=true;
-      else if(Math.sin(_a)<-0.18) vanFlip=false;
-      var _flip=vanFlip;
+      el.style.transform='translate('+(pt.x-42)+'px,'+(pt.y-42)+'px)';
+      /* v7.8 (Jahid video): TOP-DOWN van, nose along road/route
+         line like Google. rel=heading-mapHeading: north/heading-up
+         rel~0 nose UP the vertical line (side-view van lay across
+         it, front right — wrong). East rel=90 nose right.
+         Photo + plate never rotate: upright/readable. */
       rot.style.transform='rotate(0deg)';
-      var _wrap=rot.querySelector('.hk-van-wrap');
-      if(_wrap) _wrap.classList.toggle('hk-van-flip',_flip);
+      var _top=rot.querySelector('.hk-van-top');
+      if(_top) _top.style.transform='rotate('+(curH-mh).toFixed(1)+'deg)';
     };
     overlay.setMap(gmap);
     function step(t){
