@@ -62,7 +62,8 @@
       '.hk-layers-panel.hk-show{display:block}',
       '.hk-layers-panel button{display:block;width:100%;text-align:left;border:none;background:none;padding:10px 8px;border-radius:9px;font:inherit;cursor:pointer;color:#173a35}',
       '.hk-layers-panel button.hk-on{background:#e3f0ff;color:#0b5fa5}',
-      '.hk-gsearch button{width:38px;height:38px;border:none;border-radius:50%;background:#fff;font-size:16px;box-shadow:0 2px 10px rgba(0,0,0,.35);cursor:pointer}'
+      '.hk-gsearch button{width:38px;height:38px;border:none;border-radius:50%;background:#fff;font-size:16px;box-shadow:0 2px 10px rgba(0,0,0,.35);cursor:pointer}',
+      '.hk-sv-open .hk-gsearch,.hk-sv-open .hk-speed-pill{display:none!important}'
     ].join('');
     document.head.appendChild(style);
   }
@@ -334,6 +335,8 @@
         e.stopPropagation();
         var t = b.getAttribute('data-t'), g = state.map;
         try {
+          var pano0 = g.getStreetView && g.getStreetView();
+          if (t !== 'streetview' && pano0) { pano0.setVisible(false); document.body.classList.remove('hk-sv-open'); if(panelParent) panelParent.classList.remove('hk-sv-open'); }
           if (t === 'default' || t === 'satellite' || t === 'terrain') {
             g.setMapTypeId(t === 'satellite' ? 'hybrid' : (t === 'terrain' ? 'terrain' : 'roadmap'));
             state.mapType = t; save('hkGoogleMapType', t);
@@ -349,14 +352,19 @@
           } else if (t === 'streetview') {
             var c = g.getCenter();
             var pano = g.getStreetView();
+            /* NO extra Google pano buttons (phone/zoom/compass/address
+               overlapped our spaced stack): turn every native pano
+               control OFF. Exit via layers Default; drag/pinch work. */
+            if (pano && pano.setOptions) pano.setOptions({addressControl:false,fullscreenControl:false,zoomControl:false,panControl:false,motionTrackingControl:false,linksControl:false,enableCloseButton:false,clickToGo:true,scrollwheel:true});
+            function showPano(){ pano.setVisible(true); document.body.classList.add('hk-sv-open'); if(panelParent) panelParent.classList.add('hk-sv-open'); }
             if (maps.StreetViewService && c) {
               new maps.StreetViewService().getPanorama(
                 { location: c, radius: 150 }, function (data, status) {
                   if (status === 'OK' && data && data.location) {
-                    pano.setPano(data.location.pano); pano.setVisible(true);
+                    pano.setPano(data.location.pano); showPano();
                   } else if (onMsg) onMsg('No Street View photo near here.');
                 });
-            } else if (pano) { pano.setPosition(c); pano.setVisible(true); }
+            } else if (pano) { pano.setPosition(c); showPano(); }
           }
         } catch (err) {}
         mark();
