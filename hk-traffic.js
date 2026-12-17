@@ -56,6 +56,7 @@
       '.hk-van-top{position:absolute;left:21px;top:4px;display:block;transform-origin:50% 50%;transition:transform .3s ease;filter:drop-shadow(0 3px 3px rgba(15,23,42,.35))}',
       '.hk-van-photo{position:absolute;left:58px;top:2px;z-index:3;width:21px;height:21px;border-radius:50%;object-fit:cover;border:1.5px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.45);background:#dfeae8}',
       '.hk-van-plate{position:absolute;left:50%;bottom:-2px;transform:translateX(-50%);width:max-content;max-width:118px;white-space:normal;word-break:break-word;text-align:center;background:#fff;color:#111;border:1.5px solid #333;border-radius:3px;padding:1px 5px;font-size:8px;font-weight:900;letter-spacing:.3px;line-height:1.25;box-shadow:0 1px 4px rgba(0,0,0,.45)}',
+      '.hk-van-name{position:absolute;left:50%;top:-14px;transform:translateX(-50%);width:max-content;max-width:130px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:#173a35;color:#fff;border-radius:999px;padding:1px 7px;font-size:10px;font-weight:900;line-height:1.4;box-shadow:0 1px 4px rgba(0,0,0,.45)}',
       '.hk-speed-pill{position:absolute;left:12px;bottom:12px;z-index:50;pointer-events:none;background:rgba(10,40,35,.88);color:#fff;border-radius:999px;padding:6px 13px;font:800 15px system-ui,sans-serif;box-shadow:0 2px 10px rgba(0,0,0,.35)}',
       '.hk-gsearch{position:absolute;top:8px;left:8px;right:64px;z-index:50;display:flex;gap:6px}',
       '.hk-gsearch input{flex:1;min-width:0;height:38px;border:none;border-radius:999px;padding:0 14px;font-size:15px;box-shadow:0 2px 10px rgba(0,0,0,.35);outline:none}',
@@ -249,7 +250,9 @@
   function safeImgSrc(v){v=String(v||'');return /^(data:image\/|https:\/\/)/.test(v)?v:'';}
   function vanHtml(van){
     van=van||{};var src=safeImgSrc(van.src),photo=safeImgSrc(van.photo),car=String(van.car||'').slice(0,40);
-    return '<div class="hk-van-wrap">'+FALLBACK_VAN+
+    var nm=String(van.name||'').slice(0,40);
+    return '<div class="hk-van-wrap"'+(van.offline?' style="opacity:.55;filter:grayscale(1)"':'')+'>'+FALLBACK_VAN+
+      (nm?'<span class="hk-van-name">'+escA(nm)+(van.offline?' ⚫':'')+'</span>':'')+
       (photo?'<img class="hk-van-photo" src="'+escA(photo)+'" alt="">':'')+
       (car?'<span class="hk-van-plate">'+escA(car)+'</span>':'')+'</div>';
   }
@@ -294,9 +297,10 @@
       setPositionExact:function(p,h){if(p&&isFinite(p.lat)&&isFinite(p.lng)){cur={lat:p.lat,lng:p.lng};target={lat:p.lat,lng:p.lng};
         if(h!=null&&isFinite(Number(h))){curH=normalizeHeading(h);targetH=curH;} lastT=0;overlay.draw();}},
       setHeading:function(h){if(h!=null&&isFinite(Number(h))){targetH=normalizeHeading(h);kick();}},
-      setVan:function(van){if(!van)return;var sig=JSON.stringify([van.src?'1':'',van.photo?'1':'',van.car||'',(van.src||'').length,(van.photo||'').length]);
+      setVan:function(van){if(!van)return;var sig=JSON.stringify([van.src?'1':'',van.photo?'1':'',van.car||'',van.name||'',van.offline?1:0,(van.src||'').length,(van.photo||'').length]);
         if(sig===vanSig)return;vanSig=sig;rot.innerHTML=vanHtml(van);overlay.draw();},
-      redraw:function(){overlay.draw();}
+      redraw:function(){overlay.draw();},
+      remove:function(){try{overlay.setMap(null);}catch(e){} if(el.parentNode)el.parentNode.removeChild(el);}
     };
   }
   /* Smooth speed pill, same rolling number as base map. */
@@ -968,6 +972,28 @@
 
     var visible = false;
     var googleState = null;
+    /* v9.3 GM/warehouse fleet: ALL drivers on jam map, and a hand
+       drag/zoom STAYS where the GM put it (no auto-resume yank).
+       Customer viewer keeps auto-follow (van never disappears). */
+    var fleetMode = !!(opts.fleet && typeof opts.getFleet === 'function');
+    var fleetVans = {}, googleMapsRef = null, zoomPauseUntil = 0;
+    function updateFleet(){
+      if(!fleetMode || !googleState || !googleMapsRef) return;
+      var list=[]; try{ list=opts.getFleet()||[]; }catch(e){}
+      var seen={};
+      list.forEach(function(q){
+        if(!q || q.id==null || !isFinite(Number(q.lat)) || !isFinite(Number(q.lng))) return;
+        var id=String(q.id); seen[id]=1;
+        var v=fleetVans[id];
+        if(!v){ v=makeVan(googleMapsRef, googleState.map, {lat:Number(q.lat),lng:Number(q.lng)}, q.heading); fleetVans[id]=v; }
+        v.setPosition({lat:Number(q.lat),lng:Number(q.lng)});
+        v.setHeading(q.heading);
+        v.setVan({photo:q.photo||'',car:q.car||'',name:q.name||'',offline:!q.online});
+      });
+      Object.keys(fleetVans).forEach(function(id){
+        if(!seen[id]){ fleetVans[id].remove(); delete fleetVans[id]; }
+      });
+    }
     /* Free-map behaviour: Google map owns its camera. NO repeated
        sync from the base map ever. Follow ON only pans to the dot;
        any hand gesture turns follow OFF permanently until ◎. */
@@ -993,8 +1019,8 @@
     fsBtn.classList.add('hk-show'); /* customer/panel: always visible */
     var zinBtn=document.createElement('button'); zinBtn.type='button'; zinBtn.className='hk-traffic-zoom'; zinBtn.textContent='+'; zinBtn.title='Zoom in'; zinBtn.setAttribute('aria-label','Zoom in');
     var zoutBtn=document.createElement('button'); zoutBtn.type='button'; zoutBtn.className='hk-traffic-zoom'; zoutBtn.textContent='−'; zoutBtn.title='Zoom out'; zoutBtn.setAttribute('aria-label','Zoom out');
-    zinBtn.addEventListener('click',function(){ if(googleState){ userZoomed=true; googleState.map.setZoom(Math.min(20,(googleState.map.getZoom()||16)+1)); } });
-    zoutBtn.addEventListener('click',function(){ if(googleState){ userZoomed=true; googleState.map.setZoom(Math.max(3,(googleState.map.getZoom()||16)-1)); } }); /* v9.2 +/- serial like app */
+    zinBtn.addEventListener('click',function(){ if(googleState){ userZoomed=true; zoomPauseUntil=Date.now()+900; googleState.map.setZoom(Math.min(20,(googleState.map.getZoom()||16)+1)); } });
+    zoutBtn.addEventListener('click',function(){ if(googleState){ userZoomed=true; zoomPauseUntil=Date.now()+900; googleState.map.setZoom(Math.max(3,(googleState.map.getZoom()||16)-1)); } }); /* v9.3 zoom stays */
     ctlStack.appendChild(zinBtn); ctlStack.appendChild(zoutBtn);
     ctlStack.appendChild(fsBtn);
     ctlStack.appendChild(recenterBtn);
@@ -1056,7 +1082,7 @@
     var follower = makeFollower(function (pos, heading) {
       if (!visible || !googleState || !follow) return;
       if (dot) dot.setPositionExact(pos, heading); /* van = smoothed pos */
-      if (gesture.dragging || gesture.pinching) { camLastT = 0; return; } /* v9.2 pinch/rotate: never fight hand */
+      if (gesture.dragging || gesture.pinching || Date.now()<zoomPauseUntil) { camLastT = 0; return; } /* v9.3 pinch/zoom: never fight hand */
       var now = Date.now();
       var dt = camLastT ? Math.min(100, Math.max(1, now - camLastT)) : 16.7; camLastT = now;
       camCur = camStep(camCur, navAnchor(googleState.map, overlay, pos, heading), dt); /* v9.1 map slides down/behind, van lower-third nose-up */
@@ -1067,6 +1093,7 @@
     });
     function dotTick() {
       if (!visible || !googleState) return;
+      updateFleet(); /* v9.3 all drivers, online+offline */
       var view = liveView(map, opts);
       follower.fix(view, view.heading, view.speed); /* always track, even inspecting */
       if (dot) {
@@ -1087,7 +1114,7 @@
       /* v9.0 edge guarantee: van near edge/off screen + no real
          drag = follow resumes NOW, pin/search/manual timers
          cannot let it disappear. */
-      if (!gesture.dragging && !gesture.pinching && vanOffScreen(googleState.map, view) &&
+      if (!fleetMode && !gesture.dragging && !gesture.pinching && vanOffScreen(googleState.map, view) &&
           Date.now() - lastManualAt > 1000) {
         searchPlace = null; if (searchHi) searchHi.clear();
         if (!follow) setFollow(true);
@@ -1095,14 +1122,14 @@
       }
       /* v8.7: camera guarantee - even if rAF/follower stalls in
          the iframe, follow keeps the van centred on every tick. */
-      if (follow && !gesture.dragging && !gesture.pinching) {
+      if (follow && !gesture.dragging && !gesture.pinching && Date.now()>=zoomPauseUntil) {
         try {
           /* v8.9 Google-like: jam lines on, street zoom (at city
              zoom the map looks stuck), van never off centre. */
           if (googleState.trafficOn && googleState.traffic &&
               googleState.traffic.getMap() !== googleState.map)
             googleState.traffic.setMap(googleState.map);
-          if (!userZoomed && googleState.map.getZoom() < 14)
+          if (!fleetMode && !userZoomed && googleState.map.getZoom() < 14)
             googleState.map.setZoom(TRAFFIC_ZOOM); /* v9.2 user zoom-out (minus) must stay */
           var cc = googleState.map.getCenter();
           var anch = navAnchor(googleState.map, overlay, view, follower.heading());
@@ -1117,7 +1144,7 @@
       /* v8.2: hand pause is brief everywhere - 4s after release
          follow resumes by itself (12s if inspecting a search
          place), so the map moves behind and van never disappears. */
-      if (!follow && !gesture.dragging && !gesture.pinching &&
+      if (!fleetMode && !follow && !gesture.dragging && !gesture.pinching &&
           ((!searchPlace && Date.now() - lastManualAt > 4000) ||
            Date.now() - lastManualAt > 8000)) {
         searchPlace = null; if (searchHi) searchHi.clear();
@@ -1173,7 +1200,9 @@
         if (!googleState) {
           var v0 = liveView(map, opts);
           googleState = createGoogleMap(maps, overlay, v0);
-          dot = makeVan(maps, googleState.map, v0, v0.heading); dot.setVan(v0.van || vanFromDom());
+          googleMapsRef = maps;
+          if (fleetMode) { dot = null; updateFleet(); } /* fleet vans replace single dot: no duplicate */
+          else { dot = makeVan(maps, googleState.map, v0, v0.heading); dot.setVan(v0.van || vanFromDom()); }
           speedPill = makeSpeedPill(container);
           searchHi = makeSearchHighlight(maps, googleState.map);
           searchEl = makeSearch(container, function (lat, lng, name) {
@@ -1190,7 +1219,7 @@
           ctlStack.insertBefore(layersCtl.btn, recenterBtn); /* fs / layers / recenter, 12px gaps */
           if (pendingRoute) routeDrawer.update(pendingRoute.route, pendingRoute.stops, pendingRoute.opts);
           maps.event.addListener(googleState.map, 'dragstart', function () { setFollow(false); });
-          maps.event.addListener(googleState.map, 'zoom_changed', function () { if (Date.now() > zoomGuardUntil) userZoomed = true; }); /* v9.2 */
+          maps.event.addListener(googleState.map, 'zoom_changed', function () { if (Date.now() > zoomGuardUntil) { userZoomed = true; zoomPauseUntil = Date.now() + 900; } }); /* v9.3 pinch/wheel/button zoom stays */
           /* zoom is never set programmatically after open, so any
              zoom change is the hand (+/- buttons, pinch, dblclick) */
           /* zoom +/- or pinch-zoom keeps follow: van stays centred */
