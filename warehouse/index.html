@@ -209,7 +209,7 @@
 </div>
 
 <script src="maplibre-gl.js"></script>
-<script src="../hk-traffic.js?v=103"></script>
+<script src="../hk-traffic.js?v=104"></script>
 <script>
   /* v2.0 MAP ENGINE (viewer + panel): MapLibre GL bundled locally
      (no CDN), the same engine + look as the driver app since v1.8.
@@ -1323,7 +1323,15 @@
     var pts = lastPeople.filter(function(p){ return hkCoords(p); })
       .map(function(p){ return [p.lat, p.lng]; }); /* v9.9 everyone */
     if(pts.length === 1) map.flyTo(pts[0], 15, { duration: 0.6 });
-    else if(pts.length > 1) map.fitBounds(pts, { padding: [50, 50] });
+    else if(pts.length > 1){
+      /* v10.8 far driver (Bangladesh + Dubai): fit everyone at area
+         zoom (floor 5), never world zoom; tap a driver = street. */
+      var _la=pts.map(function(q){return q[0];}), _ln=pts.map(function(q){return q[1];});
+      var _spanLa=Math.max.apply(null,_la)-Math.min.apply(null,_la), _spanLn=Math.max.apply(null,_ln)-Math.min.apply(null,_ln);
+      if(_spanLn > 45 || _spanLa > 30)
+        map.setView([(Math.max.apply(null,_la)+Math.min.apply(null,_la))/2,(Math.max.apply(null,_ln)+Math.min.apply(null,_ln))/2], 5);
+      else map.fitBounds(pts, { padding: [50, 50] });
+    }
   }
   var elLogin = document.getElementById('loginView');
   var elApp = document.getElementById('appView');
