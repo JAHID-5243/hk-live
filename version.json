@@ -1,6 +1,6 @@
 {
-  "versionCode": 96,
-  "versionName": "10.7",
-  "apkUrl": "https://github.com/JAHID-5243/hk_cosmetics/releases/download/v10.7/hk_cosmetics_v1.apk",
-  "notes": "HK v10.7 drastic data cut: lower zoom, traffic refresh 5min, background map off"
+  "versionCode": 97,
+  "versionName": "10.8",
+  "apkUrl": "https://github.com/JAHID-5243/hk_cosmetics/releases/download/v10.8/hk_cosmetics_v1.apk",
+  "notes": "HK v10.8 Bangladesh real GPS driver+panel, never Dubai default, panel fit area zoom not world"
 }
