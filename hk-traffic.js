@@ -171,7 +171,7 @@
     } catch (e) {}
     return v;
   }
-  var TRAFFIC_ZOOM = 16; /* street level: traffic lines visible */
+  var TRAFFIC_ZOOM = 15; /* v10.4 data: jam lines still visible, ~4x less tile area */ /* street level: traffic lines visible */
 
   /* v9.1 Google Maps navigation style (Jahid video 2026-12-17
      19:39): van anchored in the LOWER third pointing UP, road
@@ -1237,6 +1237,7 @@
       if (searchEl) searchEl.style.display = on ? '' : 'none';
       gesture.touching = false; /* no stuck touch across open/close */
       if (follower) follower.setActive(on);
+      if (googleState && googleState.traffic) { try { googleState.traffic.setMap(on && googleState.trafficOn ? googleState.map : null); } catch(e){} } /* v10.4 data: no traffic refresh while hidden */
       if (on) setFollow(!fleetMode); /* opening Traffic = explicit live view; fleet fits everyone */
       if (on && googleState) {
         /* The overlay was display:none; let Google measure it again. */
@@ -1583,6 +1584,8 @@
         if (!data) return;
         /* Old camera-sync messages are ignored completely. */
         if (data.type === 'hk-traffic-view') return;
+        if (data.type === 'hk-traffic-pause') { try { if (state.traffic) state.traffic.setMap(null); } catch(e){} return; } /* v10.4 data */
+        if (data.type === 'hk-traffic-resume') { try { if (state.trafficOn && state.traffic) state.traffic.setMap(state.map); } catch(e){} return; }
         if (data.type !== 'hk-traffic-gps' &&
             data.type !== 'hk-traffic-recenter' &&
             data.type !== 'hk-traffic-route') return;
