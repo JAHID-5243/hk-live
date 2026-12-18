@@ -12,7 +12,7 @@
 </head>
 <body>
   <div id="trafficMap" aria-label="Google live traffic map"></div>
-  <script src="../hk-traffic.js?v=101"></script>
+  <script src="../hk-traffic.js?v=102"></script>
   <script>
     (function () {
       var q = new URLSearchParams(location.search);
@@ -33,7 +33,8 @@
         lat: q.get('lat'),
         lng: q.get('lng'),
         zoom: q.get('zoom'),
-        heading: q.get('heading')
+        heading: q.get('heading'),
+        real: q.get('real') === '1'
       });
     })();
   </script>
