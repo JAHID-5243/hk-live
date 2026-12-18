@@ -1,6 +1,6 @@
 {
-  "versionCode": 94,
-  "versionName": "10.5",
-  "apkUrl": "https://github.com/JAHID-5243/hk_cosmetics/releases/download/v10.5/hk_cosmetics_v1.apk",
-  "notes": "HK v10.5 smooth van glide both maps, route line stays on road, data saver stays"
+  "versionCode": 95,
+  "versionName": "10.6",
+  "apkUrl": "https://github.com/JAHID-5243/hk_cosmetics/releases/download/v10.6/hk_cosmetics_v1.apk",
+  "notes": "HK v10.6 map opens at phone GPS street zoom in any country, not Dubai/world"
 }
