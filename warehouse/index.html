@@ -209,7 +209,7 @@
 </div>
 
 <script src="maplibre-gl.js"></script>
-<script src="../hk-traffic.js?v=102"></script>
+<script src="../hk-traffic.js?v=103"></script>
 <script>
   /* v2.0 MAP ENGINE (viewer + panel): MapLibre GL bundled locally
      (no CDN), the same engine + look as the driver app since v1.8.
@@ -268,7 +268,7 @@
         maxZoom: 19, minZoom: 3, maxPitch: 60,
         attributionControl: { compact: true },
         dragRotate: true, touchPitch: true,
-        fadeDuration: 80, collectResourceTiming: false, pixelRatio: 1, maxTileCacheSize: 512 /* v10.4 data: 1x tiles, bigger RAM cache */ /* v3.5: reuse tiles, less re-download */
+        fadeDuration: 0, collectResourceTiming: false, pixelRatio: 1, maxTileCacheSize: 1024 /* v10.4 data: 1x tiles, bigger RAM cache */ /* v3.5: reuse tiles, less re-download */
       });
       if(this.gl.touchZoomRotate && this.gl.touchZoomRotate.enableRotation)
         this.gl.touchZoomRotate.enableRotation();
@@ -1649,7 +1649,7 @@
     followId = p.id; followPaused = false;
     if(mapCtls) mapCtls.setLiveOn(true);
     map.hkUserZoom = null;
-    map.hkEaseCamera({ lat:p.lat, lng:p.lng, zoom:15, force:true, forceZoom:true, duration:700, bearing:(personHeading[p.id]==null?map.hkBearing():personHeading[p.id]), paddingTop:Math.round(((map.gl && map.gl.getContainer && map.gl.getContainer().clientHeight) || 600) * 0.44) }); /* v9.2 Google style like app: van lower-third nose-up */
+    map.hkEaseCamera({ lat:p.lat, lng:p.lng, zoom:14, force:true, forceZoom:true, duration:700, bearing:(personHeading[p.id]==null?map.hkBearing():personHeading[p.id]), paddingTop:Math.round(((map.gl && map.gl.getContainer && map.gl.getContainer().clientHeight) || 600) * 0.44) }); /* v9.2 Google style like app: van lower-third nose-up */
   }
   /* v9.6 in-page confirm modal (window.confirm cannot be handled by automation) */
   function hkConfirmRemove(label, onYes){
