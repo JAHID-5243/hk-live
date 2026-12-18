@@ -171,7 +171,7 @@
     } catch (e) {}
     return v;
   }
-  var TRAFFIC_ZOOM = 15; /* v10.4 data: jam lines still visible, ~4x less tile area */ /* street level: traffic lines visible */
+  var TRAFFIC_ZOOM = 14; /* v10.7 data drastic: ~4x less Google tile area */ /* v10.4 data: jam lines still visible, ~4x less tile area */ /* street level: traffic lines visible */
 
   /* v9.1 Google Maps navigation style (Jahid video 2026-12-17
      19:39): van anchored in the LOWER third pointing UP, road
@@ -221,7 +221,7 @@
       delete options.renderingType;
       gmap = new maps.Map(overlay, options);
     }
-    var traffic = new maps.TrafficLayer({ autoRefresh: true });
+    var traffic = new maps.TrafficLayer({ autoRefresh: false }) /* v10.7 data: manual 5-min refresh below */;
     traffic.setMap(gmap);
     var state = { map: gmap, traffic: traffic, trafficOn: true, buildings: false, mapType: 'default' };
     try {
@@ -236,6 +236,9 @@
         state.buildings = true; if (gmap.setTilt) gmap.setTilt(45);
       }
     } catch (e) {}
+    /* v10.7 data: traffic refresh 5-min, visible only; hidden = layer off */
+    setInterval(function(){ try{ if(document.hidden||!state.trafficOn) return; traffic.setMap(null); traffic.setMap(gmap); }catch(e){} }, 300000);
+    document.addEventListener('visibilitychange',function(){ try{ traffic.setMap(document.hidden?null:(state.trafficOn?gmap:null)); }catch(e){} });
     return state;
   }
 
@@ -1020,7 +1023,7 @@
       try{
         if(googleState.map.setHeading) googleState.map.setHeading(0);
         zoomGuardUntil = Date.now() + 800; userZoomed = false;
-        if(pts.length===1){ var _p1={lat:Number(pts[0].lat),lng:Number(pts[0].lng)}; if(googleState.map.setHeading) googleState.map.setHeading(normalizeHeading(pts[0].heading||0)); googleState.map.setCenter(navAnchor(googleState.map, overlay, _p1, pts[0].heading||0)); googleState.map.setZoom(15); } /* v10.3 single van lower-third nose-up */
+        if(pts.length===1){ var _p1={lat:Number(pts[0].lat),lng:Number(pts[0].lng)}; if(googleState.map.setHeading) googleState.map.setHeading(normalizeHeading(pts[0].heading||0)); googleState.map.setCenter(navAnchor(googleState.map, overlay, _p1, pts[0].heading||0)); googleState.map.setZoom(14); } /* v10.7 data */ /* v10.3 single van lower-third nose-up */
         else{
           var b=new googleMapsRef.LatLngBounds();
           pts.forEach(function(q){ b.extend({lat:Number(q.lat),lng:Number(q.lng)}); });
