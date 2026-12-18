@@ -1019,7 +1019,7 @@
       try{
         if(googleState.map.setHeading) googleState.map.setHeading(0);
         zoomGuardUntil = Date.now() + 800; userZoomed = false;
-        if(pts.length===1){ googleState.map.setCenter({lat:Number(pts[0].lat),lng:Number(pts[0].lng)}); googleState.map.setZoom(15); }
+        if(pts.length===1){ var _p1={lat:Number(pts[0].lat),lng:Number(pts[0].lng)}; if(googleState.map.setHeading) googleState.map.setHeading(normalizeHeading(pts[0].heading||0)); googleState.map.setCenter(navAnchor(googleState.map, overlay, _p1, pts[0].heading||0)); googleState.map.setZoom(15); } /* v10.3 single van lower-third nose-up */
         else{
           var b=new googleMapsRef.LatLngBounds();
           pts.forEach(function(q){ b.extend({lat:Number(q.lat),lng:Number(q.lng)}); });
@@ -1164,6 +1164,16 @@
       if (gesture.touching && Date.now() - (gesture.touchAt || 0) > 2500)
         { gesture.touching = false; gesture.dragging = false; gesture.pinching = false; }
       if (gesture.dragging || gesture.pinching) lastManualAt = Date.now();
+      /* v10.3 panel/warehouse jam: hand view stays while every
+         van is visible; a van near/off edge refits everyone so
+         no van disappears. Throttled, never fights the hand. */
+      if (fleetMode && !gesture.dragging && !gesture.pinching &&
+          Date.now() - lastManualAt > 1000 &&
+          Date.now() - (dotTick._fleetFitAt || 0) > 4000) {
+        var _fleet=[]; try{ _fleet=opts.getFleet()||[]; }catch(e){}
+        var _gone=_fleet.some(function(q){ return q && q.online && isFinite(Number(q.lat)) && vanOffScreen(googleState.map,{lat:Number(q.lat),lng:Number(q.lng)}); });
+        if (_gone) { dotTick._fleetFitAt = Date.now(); fitFleetJam(); }
+      }
       /* v9.0 edge guarantee: van near edge/off screen + no real
          drag = follow resumes NOW, pin/search/manual timers
          cannot let it disappear. */
@@ -1308,7 +1318,7 @@
       button: button,
       open: openTraffic,
       isVisible: function () { return visible; },
-      sync: function () { setFollow(true); centerOnDot(true); },
+      sync: function () { if(fleetMode){ setFollow(false); fitFleetJam(); } else { setFollow(true); centerOnDot(true); } },
       setRoute: function (route, stops, opts) {
         pendingRoute = { route: route, stops: stops, opts: opts };
         if (routeDrawer) routeDrawer.update(route, stops, opts);
@@ -1606,7 +1616,7 @@
         /* v9.0 edge guarantee (video 2026-12-17: van drove
            straight off the top of a still jam map): van near
            edge/off screen + no real drag = follow NOW. */
-        if (!manualPan2 && !gesture2.dragging && !gesture2.pinching && vanOffScreen(state.map, lastPos) &&
+        if (!gesture2.dragging && !gesture2.pinching && !pinPos && vanOffScreen(state.map, lastPos) && /* v10.3 edge beats manual pan: van never disappears */
             Date.now() - lastManualAt2 > 1000) {
           searchPlace2 = null; searchHi2.clear();
           if (!follow2) setFollow2(true);
@@ -1650,7 +1660,7 @@
         if (gesture2.touching && Date.now() - (gesture2.touchAt || 0) > 2500)
           { gesture2.touching = false; gesture2.dragging = false; gesture2.pinching = false; }
         try {
-          if (!manualPan2 && vanOffScreen(state.map, lastPos) &&
+          if (!pinPos && vanOffScreen(state.map, lastPos) && /* v10.3 edge beats manual pan */
               Date.now() - lastManualAt2 > 1000) {
             if (!follow2) setFollow2(true);
             centerOnDot2(null, false);
