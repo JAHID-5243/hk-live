@@ -1,6 +1,6 @@
 {
-  "versionCode": 92,
-  "versionName": "10.3",
-  "apkUrl": "https://github.com/JAHID-5243/hk_cosmetics/releases/download/v10.3/hk_cosmetics_v1.apk",
-  "notes": "HK v10.3 van never disappears, map moves behind van lower-third nose-up both maps"
+  "versionCode": 93,
+  "versionName": "10.4",
+  "apkUrl": "https://github.com/JAHID-5243/hk_cosmetics/releases/download/v10.4/hk_cosmetics_v1.apk",
+  "notes": "HK v10.4 data saver: one map at a time, lower zoom tiles, photo once, slower writes"
 }
