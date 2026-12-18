@@ -475,7 +475,7 @@
   .hk-layers-panel button{display:block;width:100%;text-align:left;border:none;background:none;padding:10px 8px;border-radius:9px;font:inherit;cursor:pointer;color:#173a35}
   .hk-layers-panel button.hk-on{background:#e3f0ff;color:#0b5fa5}
 </style>
-  <link rel="manifest" href="manifest.json"><meta name="theme-color" content="#0b5fa5"><meta name="mobile-web-app-capable" content="yes"></head>
+  <script>window.__hkInstallPrompt=null;window.addEventListener('beforeinstallprompt',function(e){e.preventDefault();window.__hkInstallPrompt=e;var b=document.getElementById('hkInstallBtn');if(b)b.style.display='block';});window.addEventListener('appinstalled',function(){window.__hkInstallPrompt=null;var b=document.getElementById('hkInstallBtn');if(b)b.style.display='none';var h=document.getElementById('hkInstallHelp');if(h)h.style.display='none';});</script><link rel="manifest" href="manifest.json"><meta name="theme-color" content="#0b5fa5"><meta name="mobile-web-app-capable" content="yes"></head>
 
   <body>
 
@@ -487,6 +487,9 @@
           <h1>Hong Kong Cosmetics Trading<br><span style="font-size:.72em;font-weight:700;">Smart Delivery Services</span></h1>
           <p data-i18n="appTagline">Live location &amp; delivery for the company.</p>
         </div>
+
+        <button id="hkInstallBtn" type="button" style="display:block;width:100%;margin:14px 0 4px;padding:16px;border:none;border-radius:14px;background:#0b5fa5;color:#fff;font:800 18px system-ui,sans-serif;cursor:pointer;box-shadow:0 4px 14px rgba(11,95,165,.35);">📲 Install HK App — Desktop-এ বসাও</button>
+        <div id="hkInstallHelp" style="display:none;margin:10px 0;padding:14px;border-radius:12px;background:#fff7e6;border:2px solid #f0b429;font:600 15px/1.6 system-ui,sans-serif;color:#173a35;">Chrome-এ উপরে ডানদিকে <b>⋮</b> চাপো → <b>Save and share</b> → <b>Install page as app</b> → <b>Install</b><br>Edge হলে: <b>⋯</b> → <b>Apps</b> → <b>Install this site as an app</b></div>
 
         <div class="lang-box">
           <div class="lang-label">🌐 <span data-i18n="langLabel">Choose your language</span></div>
@@ -7173,5 +7176,17 @@
     })();
 
     </script>
-  <script>if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');</script></body>
+  <script>
+(function(){
+  var standalone=(window.matchMedia&&window.matchMedia('(display-mode: standalone)').matches)||window.navigator.standalone===true;
+  var btn=document.getElementById('hkInstallBtn'),help=document.getElementById('hkInstallHelp');
+  if(standalone&&btn)btn.style.display='none';
+  if(btn)btn.addEventListener('click',function(){
+    var p=window.__hkInstallPrompt;
+    if(p){p.prompt();if(p.userChoice)p.userChoice.then(function(r){if(r&&r.outcome==='accepted'){btn.style.display='none';if(help)help.style.display='none';}window.__hkInstallPrompt=null;});}
+    else if(help){help.style.display=(help.style.display==='block'?'none':'block');help.scrollIntoView({block:'center'});}
+  });
+  if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js',{scope:'./',updateViaCache:'none'}).catch(function(){});}
+})();
+</script></body>
 </html>
