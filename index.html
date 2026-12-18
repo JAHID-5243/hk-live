@@ -168,7 +168,7 @@
 </div>
 
 <script src="maplibre-gl.js"></script>
-<script src="hk-traffic.js?v=99"></script>
+<script src="hk-traffic.js?v=100"></script>
 <script>
   /* v2.0 MAP ENGINE (viewer + panel): MapLibre GL bundled locally
      (no CDN), the same engine + look as the driver app since v1.8.
@@ -227,7 +227,7 @@
         maxZoom: 19, minZoom: 3, maxPitch: 60,
         attributionControl: { compact: true },
         dragRotate: true, touchPitch: true,
-        fadeDuration: 80, collectResourceTiming: false, maxTileCacheSize: 256 /* v3.5: reuse tiles, less re-download */
+        fadeDuration: 80, collectResourceTiming: false, pixelRatio: 1, maxTileCacheSize: 512 /* v10.4 data: 1x tiles, bigger RAM cache */ /* v3.5: reuse tiles, less re-download */
       });
       if(this.gl.touchZoomRotate && this.gl.touchZoomRotate.enableRotation)
         try{ this.gl.dragPan.enable(); this.gl.scrollZoom.enable();
@@ -418,6 +418,7 @@
       return this;
     };
     MapWrap.prototype.hkEaseCamera = function(cam){
+          if(document.querySelector('.hk-traffic-overlay.hk-show,#trafficFrame.hk-show')) return; /* v10.4 data: covered base map loads no tiles; next fix/poll after close resumes */
       if(cam.force){ this.hkFollowOff = false; this._hkManualNotified = false; this.hkGestureUntil = 0; } /* Live/recenter tap resumes follow */
           else if(this.hkFollowOff || this.hkGestureActive || Date.now() < this.hkGestureUntil) return; /* hand moved map: GPS must not recenter */
       this._hkProgUntil = Date.now() + (cam.duration || 900) + 400; /* v9.2 */
@@ -502,7 +503,7 @@
           for(var j=0;j<ls.length;j++){ if(ls[j].id!=='hk-bg'&&ls[j].id!=='hk-osm-layer'){before2=ls[j].id;break;} }
           if(self.gl.getLayer('hk-osm-layer')) self.gl.removeLayer('hk-osm-layer');
           if(self.gl.getSource('hk-osm')) self.gl.removeSource('hk-osm');
-          self.gl.addSource('hk-osm',{type:'raster',tiles:cfg.tiles,tileSize:256,maxzoom:cfg.max,attribution:cfg.attr});
+          self.gl.addSource('hk-osm',{type:'raster',tiles:cfg.tiles,tileSize:512, /* v10.4 data: one zoom lower tiles */maxzoom:cfg.max,attribution:cfg.attr});
           self.gl.addLayer({id:'hk-osm-layer',type:'raster',source:'hk-osm'},before2||undefined);
         }catch(e){}
       });
@@ -529,7 +530,7 @@
           for(var j=0;j<ls.length;j++){ if(ls[j].id!=='hk-bg'&&ls[j].id!=='hk-osm-layer'){before=ls[j].id;break;} }
           if(self.gl.getLayer('hk-osm-layer')) self.gl.removeLayer('hk-osm-layer');
           if(self.gl.getSource('hk-osm')) self.gl.removeSource('hk-osm');
-          self.gl.addSource('hk-osm',{type:'raster',tiles:[cfg[0]],tileSize:256,maxzoom:19,attribution:cfg[1]});
+          self.gl.addSource('hk-osm',{type:'raster',tiles:[cfg[0]],tileSize:512, /* v10.4 data: one zoom lower tiles */maxzoom:19,attribution:cfg[1]});
           self.gl.addLayer({id:'hk-osm-layer',type:'raster',source:'hk-osm'},before||undefined);
           try{ self.gl.resize(); self.gl.triggerRepaint(); }catch(e){}
         }catch(e){} });
@@ -606,7 +607,7 @@
       map.whenLoaded(function(){
         if(!map.gl.getSource('hk-osm')){
           map.gl.addSource('hk-osm', {
-            type: 'raster', tiles: [self.url], tileSize: 256,
+            type: 'raster', tiles: [self.url], tileSize: 512,
             maxzoom: self.opts.maxZoom || 18,
             attribution: '© OpenStreetMap contributors'
           });
@@ -1803,7 +1804,7 @@
      then jumping, visibly behind the real vehicle. A jump of more
      than 2 km (link reopened, new run) snaps instantly instead of
      gliding across the map. */
-  var POLL_MS = 1500; /* v4.1: fresher fixes, DR covers gaps */
+  var POLL_MS = 3000; /* v10.4 data */ /* v4.1: fresher fixes, DR covers gaps */
   var GLIDE_MS = 4500; /* v3.4: span the whole publish+poll gap, no stop-jump */
   var glideFrom = null, glideTo = null, glideStart = 0, glideId = null;
   function glideStep(now){
