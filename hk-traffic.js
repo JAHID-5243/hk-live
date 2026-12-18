@@ -1028,6 +1028,13 @@
           var b=new googleMapsRef.LatLngBounds();
           pts.forEach(function(q){ b.extend({lat:Number(q.lat),lng:Number(q.lng)}); });
           googleState.map.fitBounds(b, 60);
+          /* v10.8 far driver (Bangladesh + Dubai): fit everyone at
+             area zoom, never world zoom. Zoom floor 4 still spans
+             Dubai..Bangladesh on a phone; heading stays north. */
+          try{ googleMapsRef.event.addListenerOnce(googleState.map,'idle',function(){
+            try{ if(googleState.map.getZoom() < 4){ googleState.map.setCenter(b.getCenter()); googleState.map.setZoom(4); }
+              if(googleState.map.setHeading) googleState.map.setHeading(0); }catch(e){}
+          }); }catch(e){}
         }
         if(googleState.traffic) googleState.traffic.setMap(googleState.map);
       }catch(e){ return false; }
@@ -1395,6 +1402,10 @@
       };
       var lastHeading2 = normalizeHeading(view && view.heading);
       var dot2 = makeVan(maps, state.map, lastPos, view && view.heading);
+      /* v10.8: no real GPS yet = no van drawn at the Dubai default.
+         The van appears only on the phone's real fix, any country. */
+      var dot2Shown = gotRealFix2;
+      if(!dot2Shown){ try{ dot2.remove(); }catch(e){} }
       var camCur2 = null, camLastT2 = 0;
       var follower2 = makeFollower(function (pos, heading) {
         if (!follow2) return;
@@ -1609,6 +1620,7 @@
           bigJump2 = Math.hypot(_dx2, _dy2) > 50000; /* country change */
           if (data.real && !gotRealFix2) { gotRealFix2 = true; firstReal2 = true; }
           lastPos = { lat: lat, lng: lng };
+          if(!dot2Shown){ dot2Shown = true; dot2 = makeVan(maps, state.map, lastPos, data.heading); if(data.van) dot2.setVan(data.van); }
           follower2.fix(lastPos, data.heading, data.speedKmh); /* always track, even inspecting */
           if (!follow2 && dot2) { dot2.setPosition(lastPos); dot2.setHeading(data.heading); }
           if ((firstReal2 || bigJump2) && !pinPos) {
