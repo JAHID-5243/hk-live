@@ -168,7 +168,7 @@
 </div>
 
 <script src="maplibre-gl.js"></script>
-<script src="hk-traffic.js?v=102"></script>
+<script src="hk-traffic.js?v=103"></script>
 <script>
   /* v2.0 MAP ENGINE (viewer + panel): MapLibre GL bundled locally
      (no CDN), the same engine + look as the driver app since v1.8.
@@ -227,7 +227,7 @@
         maxZoom: 19, minZoom: 3, maxPitch: 60,
         attributionControl: { compact: true },
         dragRotate: true, touchPitch: true,
-        fadeDuration: 80, collectResourceTiming: false, pixelRatio: 1, maxTileCacheSize: 512 /* v10.4 data: 1x tiles, bigger RAM cache */ /* v3.5: reuse tiles, less re-download */
+        fadeDuration: 0, collectResourceTiming: false, pixelRatio: 1, maxTileCacheSize: 1024 /* v10.4 data: 1x tiles, bigger RAM cache */ /* v3.5: reuse tiles, less re-download */
       });
       if(this.gl.touchZoomRotate && this.gl.touchZoomRotate.enableRotation)
         try{ this.gl.dragPan.enable(); this.gl.scrollZoom.enable();
