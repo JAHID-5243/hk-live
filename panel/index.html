@@ -50,6 +50,13 @@
   header .hdr-logo{width:42px;height:42px;border-radius:11px;border:2px solid rgba(255,255,255,.85);}
   header h1{font-size:1.3rem;margin:0;}
   #connCount{font-size:1.15rem;font-weight:800;background:rgba(255,255,255,.16);padding:5px 14px;border-radius:999px;}
+  #histBar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;max-width:900px;margin:12px auto 0;padding:0 14px;font-weight:800;}
+  #histBar input,#histBar button{padding:9px 14px;border:1.5px solid #b9cfd6;border-radius:999px;background:#fff;color:#173a35;font-weight:800;font-family:inherit;font-size:.95rem;cursor:pointer;}
+  #histBox{max-width:900px;margin:10px auto 0;padding:0 14px;}
+  .hist-card{background:#fff;border:1px solid #d7e5e2;border-radius:14px;padding:14px 16px;}
+  .hist-card h3{margin:0 0 8px;font-size:1.05rem;}
+  .hist-row{display:flex;flex-wrap:wrap;gap:6px 16px;justify-content:space-between;border-top:1px solid #e3eeeb;padding:8px 2px;}
+  .hist-name{font-weight:800;}
   #fleetPins{font-size:1.05rem;font-weight:700;background:rgba(255,255,255,.16);padding:5px 14px;border-radius:999px;}
   #panelMsg{font-size:.95rem;opacity:.9;}
   #userBox{margin-inline-start:auto;display:flex;align-items:center;gap:10px;font-size:.95rem;}
@@ -202,6 +209,8 @@
     <div class="pw-btns"><button type="button" id="pwSaveBtn" data-i18n="pwSave">Save new password</button><button type="button" id="pwCancelBtn" data-i18n="cancel">Cancel</button></div>
     <div id="pwMsg"></div>
   </div></div>
+  <div id="histBar"><span data-i18n="history">📅 History</span><input type="date" id="histDate" /><button type="button" id="histYesterday" data-i18n="yesterday">Yesterday</button><button type="button" id="histToday" data-i18n="today">Today</button></div>
+  <div id="histBox" style="display:none"></div>
   <div id="alertBox"></div>
   <div id="fleetMap"></div>
   <div id="fleetList"></div>
@@ -1108,6 +1117,10 @@
       liveOff: '🔴 Live OFF — off duty', offlineSince: '⚫ Offline since {clock} · {t}',
       freeMoving: 'Free — moving', stopped: 'Stopped',
       pinsLine: 'Pins today: {a} · Delivered today: {b} · Left: {c}',
+      history: '📅 History', yesterday: 'Yesterday', today: 'Today',
+      histTitle: '📅 {d} — Pins: {a} · Delivered: {b} · Left: {c}',
+      histLine: 'Pins: {a} · Delivered: {b} · Left: {c}',
+      histNone: 'No history saved for {d} yet. History starts from v10.11.',
       fitEveryone: 'Fit everyone on the map',
       removeConfirm: 'Remove {name} from the panel? This deletes the saved record (e.g. a test phone or an uninstalled app).',
       removeFail: 'Could not remove {name} — please try again.',
@@ -1154,6 +1167,10 @@
       liveOff: '🔴 المباشر متوقف — خارج الدوام', offlineSince: '⚫ غير متصل منذ {clock} · {t}',
       freeMoving: 'حر — يتحرك', stopped: 'متوقف',
       pinsLine: 'دبابيس اليوم: {a} · تم توصيله اليوم: {b} · المتبقي: {c}',
+      history: '📅 السجل', yesterday: 'أمس', today: 'اليوم',
+      histTitle: '📅 {d} — الدبابيس: {a} · تم توصيله: {b} · المتبقي: {c}',
+      histLine: 'الدبابيس: {a} · تم توصيله: {b} · المتبقي: {c}',
+      histNone: 'لا يوجد سجل محفوظ لـ {d} بعد. يبدأ السجل من v10.11.',
       fitEveryone: 'إظهار الجميع على الخريطة',
       removeConfirm: 'إزالة {name} من اللوحة؟ سيحذف هذا السجل المحفوظ (مثل هاتف اختبار أو تطبيق محذوف).',
       removeFail: 'تعذّرت إزالة {name} — حاول مرة أخرى.',
@@ -1200,6 +1217,10 @@
       liveOff: '🔴 实时已关闭 — 非工作时间', offlineSince: '⚫ 离线自 {clock} · {t}',
       freeMoving: '空闲 — 移动中', stopped: '已停下',
       pinsLine: '今日图钉：{a} · 今日已送达：{b} · 剩余：{c}',
+      history: '📅 历史', yesterday: '昨天', today: '今天',
+      histTitle: '📅 {d} — 图钉：{a} · 已送达：{b} · 剩余：{c}',
+      histLine: '图钉：{a} · 已送达：{b} · 剩余：{c}',
+      histNone: '{d} 暂无保存的历史记录。历史从 v10.11 开始。',
       fitEveryone: '在地图上显示所有人',
       removeConfirm: '将 {name} 从面板移除？这会删除保存的记录（例如测试手机或已卸载的应用）。',
       removeFail: '无法移除 {name} — 请重试。',
@@ -1255,6 +1276,7 @@
     /* dynamic lists carry the language — rebuild them now */
     fbSig = null; chatSigs = {}; alertSig = null;
     if(signedIn) render(lastPeople, Date.now());
+    if(typeof hkHistRefresh === 'function') hkHistRefresh();
   }
 
   var CONNECTED_MS = 360000; /* v3.5: idle drivers heartbeat every 4 min to save battery/data */
@@ -1590,6 +1612,115 @@
       b: (typeof p.deliveredToday === 'number' ? p.deliveredToday : 0),
       c: (typeof p.remaining === 'number' ? p.remaining : 0) });
   }
+  /* ================= v10.11 DATE HISTORY =================
+     Per-date pins/delivered/left per driver, saved by the driver
+     app at live/hk-history-v1/<date>/<driverId>. Fetched only when
+     a date is picked (never in the 4 s fleet poll). Today reads
+     the live fleet counters; past dates read the saved history.
+     Backfill: a driver whose fleet node still carries an earlier
+     day's counters (offline since that day) gets that day saved
+     once, if the app has not saved it already. */
+  function hkDateStr(d){
+    return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+  }
+  var hkHistBackfillDone = {};
+  function hkBackfillHistory(people){
+    var today = hkDateStr(new Date());
+    (people || []).forEach(function(p){
+      if(!p || !p.id || typeof p.ts !== 'number') return;
+      var d = hkDateStr(new Date(p.ts));
+      if(d >= today) return;
+      var pinned = (typeof p.pinnedToday === 'number') ? p.pinnedToday : 0;
+      var delivered = (typeof p.deliveredToday === 'number') ? p.deliveredToday : 0;
+      if(!pinned && !delivered) return;
+      var key = d + '|' + p.id;
+      if(hkHistBackfillDone[key]) return;
+      hkHistBackfillDone[key] = 1;
+      var url = HK_FIREBASE_BASE + '/live/hk-history-v1/' + d + '/' + encodeURIComponent(p.id) + '.json';
+      fetch(url).then(function(r){ return r.ok ? r.json() : null; })
+        .then(function(existing){
+          if(existing) return;
+          return fetch(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ pinned: pinned, delivered: delivered,
+              left: (typeof p.remaining === 'number') ? p.remaining : 0, ts: p.ts }) });
+        }).catch(function(){});
+    });
+  }
+  function hkHistRows(date, entries){
+    var names = {};
+    lastPeople.forEach(function(p){ if(p && p.id) names[p.id] = p.name || p.id; });
+    var rows = Object.keys(entries || {}).map(function(id){
+      var e = entries[id] || {};
+      return { name: names[id] || id,
+        pinned: (typeof e.pinned === 'number') ? e.pinned : 0,
+        delivered: (typeof e.delivered === 'number') ? e.delivered : 0,
+        left: (typeof e.left === 'number') ? e.left : 0 };
+    }).sort(function(a, b){ return String(a.name).localeCompare(String(b.name)); });
+    var tp = 0, td = 0, tl = 0;
+    rows.forEach(function(r){ tp += r.pinned; td += r.delivered; tl += r.left; });
+    var box = document.getElementById('histBox');
+    if(!box) return;
+    box.innerHTML = '';
+    var card = document.createElement('div'); card.className = 'hist-card';
+    var h = document.createElement('h3');
+    h.textContent = PT('histTitle', { d: date, a: tp, b: td, c: tl });
+    card.appendChild(h);
+    if(!rows.length){
+      var none = document.createElement('div'); none.className = 'hist-row';
+      none.textContent = PT('histNone', { d: date });
+      card.appendChild(none);
+    }
+    rows.forEach(function(r){
+      var row = document.createElement('div'); row.className = 'hist-row';
+      var nm = document.createElement('span'); nm.className = 'hist-name';
+      nm.textContent = '🚚 ' + r.name;
+      var nums = document.createElement('span');
+      nums.textContent = PT('histLine', { a: r.pinned, b: r.delivered, c: r.left });
+      row.appendChild(nm); row.appendChild(nums);
+      card.appendChild(row);
+    });
+    box.appendChild(card);
+    box.style.display = '';
+  }
+  function hkShowHistory(date){
+    var box = document.getElementById('histBox');
+    if(!box || !date) return;
+    if(date === hkDateStr(new Date())){
+      var entries = {};
+      lastPeople.forEach(function(p){
+        if(p && p.id) entries[p.id] = {
+          pinned: (typeof p.pinnedToday === 'number') ? p.pinnedToday : 0,
+          delivered: (typeof p.deliveredToday === 'number') ? p.deliveredToday : 0,
+          left: (typeof p.remaining === 'number') ? p.remaining : 0 };
+      });
+      hkHistRows(date, entries);
+      return;
+    }
+    box.style.display = ''; box.textContent = '…';
+    fetch(HK_FIREBASE_BASE + '/live/hk-history-v1/' + date + '.json')
+      .then(function(r){ return r.ok ? r.json() : null; })
+      .then(function(obj){ hkHistRows(date, (obj && typeof obj === 'object') ? obj : {}); })
+      .catch(function(){ hkHistRows(date, {}); });
+  }
+  function hkHistRefresh(){
+    var box = document.getElementById('histBox');
+    var inp = document.getElementById('histDate');
+    if(box && inp && box.style.display !== 'none' && inp.value) hkShowHistory(inp.value);
+  }
+  (function(){
+    var inp = document.getElementById('histDate');
+    if(!inp) return;
+    var today = hkDateStr(new Date());
+    inp.value = today; inp.max = today;
+    inp.addEventListener('change', function(){ hkShowHistory(inp.value); });
+    document.getElementById('histYesterday').addEventListener('click', function(){
+      var d = new Date(); d.setDate(d.getDate() - 1);
+      inp.value = hkDateStr(d); hkShowHistory(inp.value);
+    });
+    document.getElementById('histToday').addEventListener('click', function(){
+      inp.value = hkDateStr(new Date()); hkShowHistory(inp.value);
+    });
+  })();
   function iconFor(p, connected){
     /* v2.0: delivering drivers are the same top-down truck badge
        as everywhere else, rotating to their travel direction;
@@ -2231,6 +2362,7 @@
     renderAlerts(lastPeople);
     var _total = lastPeople.filter(function(p){ return p && p.id; }).length; elCount.textContent = PT('connectedNow', { n: connected, o: Math.max(0,_total-connected), t: _total }); /* v9.2 online+offline+total all shown */
     elPins.textContent = PT('pinsToday', { n: pinsTotal });
+    hkBackfillHistory(lastPeople); /* v10.11 rescue earlier-day counters still on fleet nodes */
     elMsg.textContent = lastPeople.length ? PT('updated', { t: new Date(now).toLocaleTimeString() }) : PT('nobodyYet');
     var _ae = document.activeElement;
     if(_ae && elList.contains(_ae) && (_ae.tagName === 'INPUT' || _ae.tagName === 'TEXTAREA')){
