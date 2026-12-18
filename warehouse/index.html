@@ -209,7 +209,7 @@
 </div>
 
 <script src="maplibre-gl.js"></script>
-<script src="../hk-traffic.js?v=100"></script>
+<script src="../hk-traffic.js?v=101"></script>
 <script>
   /* v2.0 MAP ENGINE (viewer + panel): MapLibre GL bundled locally
      (no CDN), the same engine + look as the driver app since v1.8.
@@ -456,8 +456,9 @@
           if(document.querySelector('.hk-traffic-overlay.hk-show,#trafficFrame.hk-show')) return; /* v10.4 data: covered base map loads no tiles; next fix/poll after close resumes */
       if(cam.force){ this.hkFollowOff = false; this._hkManualNotified = false; this.hkGestureUntil = 0; } /* Live/recenter tap resumes follow */
           else if(this.hkFollowOff || this.hkGestureActive || Date.now() < this.hkGestureUntil) return; /* hand moved map: GPS must not recenter */
-      this._hkProgUntil = Date.now() + (cam.duration || 900) + 400; /* v9.2 */
+      this._hkProgUntil = Date.now() + (cam.smoothFrame ? 120 : (cam.duration || 900) + 400); /* v10.5 hand rotate still detected */
       try{
+        if(cam.smoothFrame && this.gl.jumpTo){ this.gl.jumpTo({ center:[cam.lng,cam.lat], zoom:(!cam.forceZoom && this.hkUserZoom != null) ? this.hkUserZoom : ((typeof cam.zoom==='number')?cam.zoom:this.gl.getZoom()), bearing:(typeof cam.bearing==='number')?cam.bearing:this.hkBearing(), pitch:(typeof cam.pitch==='number')?cam.pitch:this.hkPitch(), padding:{top:cam.paddingTop||0,bottom:0,left:0,right:0} }); return; } /* v10.5 caller already smoothed: no ease restart shake */
         this.gl.easeTo({
           center: [cam.lng, cam.lat],
           zoom: (!cam.forceZoom && this.hkUserZoom != null) ? this.hkUserZoom : ((typeof cam.zoom === 'number') ? cam.zoom : this.gl.getZoom()), /* follow centres the marker only; user's pinch/button zoom stays */
@@ -2170,7 +2171,11 @@
           })(p);
           markers[p.id] = mk;
         } else {
-          mk.setLatLngSmooth([p.lat, p.lng]);
+          mk.setLatLngSmooth([p.lat, p.lng], null, function(gp){ /* v10.5 selected van+camera together */
+            if(map && fleetFitted && followId === p.id && !followPaused)
+              map.hkEaseCamera({ lat: gp.lat, lng: gp.lng, smoothFrame: true,
+                bearing: (personHeading[p.id] == null ? map.hkBearing() : personHeading[p.id]), paddingTop: Math.round(((map.gl && map.gl.getContainer && map.gl.getContainer().clientHeight) || 600) * 0.44) });
+          });
           var _sig = (p.photo||'')+'|'+(p.carNumber||'')+'|'+conn+'|'+(p.delivering?1:0);
           if(mk._hkIconSig !== _sig){ mk._hkIconSig = _sig; try{ mk.setIcon(iconFor(p, conn)); }catch(e){} }
         }
