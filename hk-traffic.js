@@ -1381,6 +1381,7 @@
          hand drag/pinch/zoom turns follow OFF permanently until
          the ◎ button. Zoom is never set after initial centre. */
       var follow2 = true;
+      var gotRealFix2 = !!(view && view.real); /* v10.6 Dubai default is not the phone */
       var manualPan2 = false; /* v10.2: hand drag stays until ◎ Back to live */
       var lastManualAt2 = 0;
       try { state.map.setOptions({ draggable: true, gestureHandling: 'greedy' }); } catch (e) {}
@@ -1597,10 +1598,24 @@
             { fallback: !!data.fallback });
         }
         var lat = Number(data.lat), lng = Number(data.lng);
-        if (isFinite(lat) && isFinite(lng)) {
+        var firstReal2 = false, bigJump2 = false;
+        if (data.real === false) { /* v10.6 no phone fix yet: never feed Dubai default as GPS */ }
+        else if (isFinite(lat) && isFinite(lng)) {
+          var _dy2 = (lat - lastPos.lat) * 111320;
+          var _dx2 = (lng - lastPos.lng) * 111320 * Math.cos(lastPos.lat * Math.PI / 180);
+          bigJump2 = Math.hypot(_dx2, _dy2) > 50000; /* country change */
+          if (data.real && !gotRealFix2) { gotRealFix2 = true; firstReal2 = true; }
           lastPos = { lat: lat, lng: lng };
           follower2.fix(lastPos, data.heading, data.speedKmh); /* always track, even inspecting */
           if (!follow2 && dot2) { dot2.setPosition(lastPos); dot2.setHeading(data.heading); }
+          if ((firstReal2 || bigJump2) && !pinPos) {
+            /* v10.6 first real fix / new country: street zoom on
+               the phone wherever it is, even if he had zoomed
+               out to world looking for it. */
+            userZoomed2 = false;
+            if (!follow2) setFollow2(true);
+            centerOnDot2(data.heading, true);
+          }
         }
         if (data.van && dot2) dot2.setVan(data.van);
         if (data.speedKmh != null) speedPill2.set(data.speedKmh);
