@@ -209,7 +209,7 @@
 </div>
 
 <script src="maplibre-gl.js"></script>
-<script src="../hk-traffic.js?v=99"></script>
+<script src="../hk-traffic.js?v=100"></script>
 <script>
   /* v2.0 MAP ENGINE (viewer + panel): MapLibre GL bundled locally
      (no CDN), the same engine + look as the driver app since v1.8.
@@ -268,7 +268,7 @@
         maxZoom: 19, minZoom: 3, maxPitch: 60,
         attributionControl: { compact: true },
         dragRotate: true, touchPitch: true,
-        fadeDuration: 80, collectResourceTiming: false, maxTileCacheSize: 256 /* v3.5: reuse tiles, less re-download */
+        fadeDuration: 80, collectResourceTiming: false, pixelRatio: 1, maxTileCacheSize: 512 /* v10.4 data: 1x tiles, bigger RAM cache */ /* v3.5: reuse tiles, less re-download */
       });
       if(this.gl.touchZoomRotate && this.gl.touchZoomRotate.enableRotation)
         this.gl.touchZoomRotate.enableRotation();
@@ -453,6 +453,7 @@
       return this;
     };
     MapWrap.prototype.hkEaseCamera = function(cam){
+          if(document.querySelector('.hk-traffic-overlay.hk-show,#trafficFrame.hk-show')) return; /* v10.4 data: covered base map loads no tiles; next fix/poll after close resumes */
       if(cam.force){ this.hkFollowOff = false; this._hkManualNotified = false; this.hkGestureUntil = 0; } /* Live/recenter tap resumes follow */
           else if(this.hkFollowOff || this.hkGestureActive || Date.now() < this.hkGestureUntil) return; /* hand moved map: GPS must not recenter */
       this._hkProgUntil = Date.now() + (cam.duration || 900) + 400; /* v9.2 */
@@ -537,7 +538,7 @@
           for(var j=0;j<ls.length;j++){ if(ls[j].id!=='hk-bg'&&ls[j].id!=='hk-osm-layer'){before2=ls[j].id;break;} }
           if(self.gl.getLayer('hk-osm-layer')) self.gl.removeLayer('hk-osm-layer');
           if(self.gl.getSource('hk-osm')) self.gl.removeSource('hk-osm');
-          self.gl.addSource('hk-osm',{type:'raster',tiles:cfg.tiles,tileSize:256,maxzoom:cfg.max,attribution:cfg.attr});
+          self.gl.addSource('hk-osm',{type:'raster',tiles:cfg.tiles,tileSize:512, /* v10.4 data: one zoom lower tiles */maxzoom:cfg.max,attribution:cfg.attr});
           self.gl.addLayer({id:'hk-osm-layer',type:'raster',source:'hk-osm'},before2||undefined);
         }catch(e){}
       });
@@ -564,7 +565,7 @@
           for(var j=0;j<ls.length;j++){ if(ls[j].id!=='hk-bg'&&ls[j].id!=='hk-osm-layer'){before=ls[j].id;break;} }
           if(self.gl.getLayer('hk-osm-layer')) self.gl.removeLayer('hk-osm-layer');
           if(self.gl.getSource('hk-osm')) self.gl.removeSource('hk-osm');
-          self.gl.addSource('hk-osm',{type:'raster',tiles:[cfg[0]],tileSize:256,maxzoom:19,attribution:cfg[1]});
+          self.gl.addSource('hk-osm',{type:'raster',tiles:[cfg[0]],tileSize:512, /* v10.4 data: one zoom lower tiles */maxzoom:19,attribution:cfg[1]});
           self.gl.addLayer({id:'hk-osm-layer',type:'raster',source:'hk-osm'},before||undefined);
           try{ self.gl.resize(); self.gl.triggerRepaint(); }catch(e){}
         }catch(e){} });
@@ -641,7 +642,7 @@
       map.whenLoaded(function(){
         if(!map.gl.getSource('hk-osm')){
           map.gl.addSource('hk-osm', {
-            type: 'raster', tiles: [self.url], tileSize: 256,
+            type: 'raster', tiles: [self.url], tileSize: 512,
             maxzoom: self.opts.maxZoom || 18,
             attribution: '© OpenStreetMap contributors'
           });
@@ -1401,7 +1402,7 @@
       setToken(tok);
       showApp(user.email || '', user.uid || '');
       poll();
-      if(!pollTimer) pollTimer = setInterval(poll, 2000); /* v1.4: was 5 s — closer tracking */
+      if(!pollTimer) pollTimer = setInterval(poll, 4000) /* v10.4 data */; /* v1.4: was 5 s — closer tracking */
     }).catch(function(){ expireSession(); });
   }
   function initAuth(){
@@ -1623,7 +1624,7 @@
           var m=L.marker([Number(o.lat),Number(o.lng)],{icon:L.divIcon({className:'hk-shared-place',html:html,iconSize:[190,56],iconAnchor:[95,28]})}).addTo(map);
           m.bindPopup('<strong>⭐ '+String(o.name).replace(/</g,'&lt;')+'</strong>'+(o.savedByName?'<br>Saved by '+String(o.savedByName).replace(/</g,'&lt;'):''));
           sharedMk[k]=m; }); }).catch(function(){}); }
-      loadShared(); setInterval(loadShared,60000); })();
+      loadShared(); setInterval(loadShared,300000); })();
     var hkResumeTimer = null;
     map.hkOnGesture = function(evName){
       /* ANY hand drag/pinch/rotate/pitch: follow OFF until the
