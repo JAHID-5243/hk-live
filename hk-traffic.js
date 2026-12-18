@@ -53,7 +53,7 @@
       '.hk-gvan{position:absolute;width:84px;height:84px;pointer-events:none;z-index:999;will-change:transform}',
       '.hk-gvan-rot{width:84px;height:84px;transform-origin:50% 50%}',
       '.hk-van-wrap{position:relative;width:84px;height:84px;line-height:1}',
-      '.hk-van-top{position:absolute;left:21px;top:4px;display:block;transform-origin:50% 50%;transition:transform .3s ease;filter:drop-shadow(0 3px 3px rgba(15,23,42,.35))}',
+      '.hk-van-top{position:absolute;left:21px;top:4px;display:block;transform-origin:50% 50%;/* v10.5 JS heading already smoothed */filter:drop-shadow(0 3px 3px rgba(15,23,42,.35))}',
       '.hk-van-photo{position:absolute;left:58px;top:2px;z-index:3;width:21px;height:21px;border-radius:50%;object-fit:cover;border:1.5px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.45);background:#dfeae8}',
       '.hk-van-plate{position:absolute;left:50%;bottom:-2px;transform:translateX(-50%);width:max-content;max-width:118px;white-space:normal;word-break:break-word;text-align:center;background:#fff;color:#111;border:1.5px solid #333;border-radius:3px;padding:1px 5px;font-size:8px;font-weight:900;letter-spacing:.3px;line-height:1.25;box-shadow:0 1px 4px rgba(0,0,0,.45)}',
       '.hk-van-name{position:absolute;left:50%;top:-14px;transform:translateX(-50%);width:max-content;max-width:130px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:#173a35;color:#fff;border-radius:999px;padding:1px 7px;font-size:10px;font-weight:900;line-height:1.4;box-shadow:0 1px 4px rgba(0,0,0,.45)}',
@@ -798,16 +798,17 @@
       var now = (typeof t === 'number') ? t : Date.now();
       if (lastT && now - lastT < 33) { raf = requestAnimationFrame(step); return; } /* v9.8 heat: ~30fps, not 60 */
       var dt = lastT ? Math.min(100, Math.max(1, now - lastT)) : 16.7; lastT = now;
-      var age = Math.min(Math.max((Date.now() - lastFixT) / 1000, 0), 1.4);
+      var ageRaw = Math.max((Date.now() - lastFixT) / 1000, 0);
+      var age = 1.6 * (1 - Math.exp(-Math.min(ageRaw, 3) / 1.6)); /* v10.5 decaying prediction: no hard stop/shake between fixes */
       var pred = { lat: target.lat + vel.lat * age, lng: target.lng + vel.lng * age };
       if (distM(cur, pred) > 500) { cur = pred; } /* teleport / big jump: snap, no long swoop */
-      var k = 1 - Math.exp(-dt / 240);
+      var k = 1 - Math.exp(-dt / 320); /* v10.5 gentler glide */
       cur.lat += (pred.lat - cur.lat) * k;
       cur.lng += (pred.lng - cur.lng) * k;
       var dh = ((targetH - curH + 540) % 360) - 180;
-      curH = normalizeHeading(curH + dh * (1 - Math.exp(-dt / 300)));
+      curH = normalizeHeading(curH + dh * (1 - Math.exp(-dt / 450))); /* v10.5 heading no shake */
       onFrame({ lat: cur.lat, lng: cur.lng }, curH);
-      if (age < 1.4 || distM(cur, pred) > 0.3 || Math.abs(dh) > 0.5) raf = requestAnimationFrame(step);
+      if (ageRaw < 3 || distM(cur, pred) > 0.3 || Math.abs(dh) > 0.5) raf = requestAnimationFrame(step);
       else lastT = 0;
     }
     return {
@@ -821,7 +822,7 @@
             var v = { lat: (p.lat - target.lat) / dt, lng: (p.lng - target.lng) / dt };
             var sp = distM(p, target) / dt; /* m/s */
             if (sp < 1.5) { vel.lat *= 0.4; vel.lng *= 0.4; } /* standing: no jitter wander */
-            else if (sp < 45) { vel.lat = vel.lat * 0.5 + v.lat * 0.5; vel.lng = vel.lng * 0.5 + v.lng * 0.5; }
+            else if (sp < 45) { var w = Math.max(0.25, Math.min(0.7, dt / (dt + 0.8))); vel.lat = vel.lat * (1 - w) + v.lat * w; vel.lng = vel.lng * (1 - w) + v.lng * w; } /* v10.5 time-weighted velocity */
             else { vel = { lat: 0, lng: 0 }; }
           }
         }
