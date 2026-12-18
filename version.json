@@ -1,6 +1,6 @@
 {
-  "versionCode": 93,
-  "versionName": "10.4",
-  "apkUrl": "https://github.com/JAHID-5243/hk_cosmetics/releases/download/v10.4/hk_cosmetics_v1.apk",
-  "notes": "HK v10.4 data saver: one map at a time, lower zoom tiles, photo once, slower writes"
+  "versionCode": 94,
+  "versionName": "10.5",
+  "apkUrl": "https://github.com/JAHID-5243/hk_cosmetics/releases/download/v10.5/hk_cosmetics_v1.apk",
+  "notes": "HK v10.5 smooth van glide both maps, route line stays on road, data saver stays"
 }
