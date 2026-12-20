@@ -1096,9 +1096,9 @@
       var full = container.classList.toggle('hk-full');
       try{ if(full && container.requestFullscreen) container.requestFullscreen().catch(function(){}); else if(!full && document.fullscreenElement) document.exitFullscreen(); }catch(e){}
       if(fleetMode){ setFollow(false); } else setFollow(true); /* fullscreen = follow van, map moves behind; fleet manual stays */
-      setTimeout(function(){ try{ if(googleState) window.google.maps.event.trigger(googleState.map,'resize'); }catch(e){} if(fleetMode) fitFleetJam(); else centerOnDot(false); },80);
+      setTimeout(function(){ try{ if(googleState) window.google.maps.event.trigger(googleState.map,'resize'); }catch(e){} if(!fleetMode) centerOnDot(false); },80); /* 2026-12-20 fullscreen resize only, manual view stays */
     });
-    document.addEventListener('fullscreenchange', function(){ if(!document.fullscreenElement) container.classList.remove('hk-full'); if(fleetMode){ setFollow(false); } else setFollow(true); setTimeout(function(){ try{ if(googleState) window.google.maps.event.trigger(googleState.map,'resize'); }catch(e){} if(fleetMode) fitFleetJam(); else centerOnDot(false); },80); });
+    document.addEventListener('fullscreenchange', function(){ if(!document.fullscreenElement) container.classList.remove('hk-full'); if(fleetMode){ setFollow(false); } else setFollow(true); setTimeout(function(){ try{ if(googleState) window.google.maps.event.trigger(googleState.map,'resize'); }catch(e){} if(!fleetMode) centerOnDot(false); },80); /* 2026-12-20 fullscreen resize only, manual view stays */ });
     function setFollow(on) {
       if (!on) { googleMovedByUser = true; lastManualAt = Date.now(); } /* v8.2: was after follow=on, never recorded */
       follow = on;
@@ -1175,16 +1175,7 @@
       if (gesture.touching && Date.now() - (gesture.touchAt || 0) > 2500)
         { gesture.touching = false; gesture.dragging = false; gesture.pinching = false; }
       if (gesture.dragging || gesture.pinching) lastManualAt = Date.now();
-      /* v10.3 panel/warehouse jam: hand view stays while every
-         van is visible; a van near/off edge refits everyone so
-         no van disappears. Throttled, never fights the hand. */
-      if (fleetMode && !gesture.dragging && !gesture.pinching &&
-          Date.now() - lastManualAt > 1000 &&
-          Date.now() - (dotTick._fleetFitAt || 0) > 4000) {
-        var _fleet=[]; try{ _fleet=opts.getFleet()||[]; }catch(e){}
-        var _gone=_fleet.some(function(q){ return q && q.online && isFinite(Number(q.lat)) && vanOffScreen(googleState.map,{lat:Number(q.lat),lng:Number(q.lng)}); });
-        if (_gone) { dotTick._fleetFitAt = Date.now(); fitFleetJam(); }
-      }
+      /* 2026-12-20 GM/warehouse jam: hand drag/pinch STAYS until ◎ tap. No van-off-screen auto refit. */
       /* v9.0 edge guarantee: van near edge/off screen + no real
          drag = follow resumes NOW, pin/search/manual timers
          cannot let it disappear. */
