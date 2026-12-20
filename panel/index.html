@@ -261,7 +261,7 @@
             if(this._hkGestureWatchdog) clearTimeout(this._hkGestureWatchdog);
             var self2 = this;
             this._hkGestureWatchdog = setTimeout(function(){ self2.hkGestureTypes={}; self2.hkGestureActive=false; self2.hkGestureUntil=Date.now()+300; self2._hkManualNotified=false; }, 6000);
-            try{ if(this.gl.stop) this.gl.stop(); }catch(err){}
+            if(evName !== 'rotatestart'){ try{ if(this.gl.stop) this.gl.stop(); }catch(err){} } /* 2026-12-21 rotate: stop() cancels hand rotation */
             this._hkManualNotified = true;
             if(typeof this.hkOnGesture === 'function'){
               try{ this.hkOnGesture(evName); }catch(err){}
@@ -279,8 +279,13 @@
         dragRotate: true, touchPitch: true,
         fadeDuration: 0, collectResourceTiming: false, pixelRatio: 1, maxTileCacheSize: 1024 /* v10.4 data: 1x tiles, bigger RAM cache */ /* v3.5: reuse tiles, less re-download */
       });
-      if(this.gl.touchZoomRotate && this.gl.touchZoomRotate.enableRotation)
-        this.gl.touchZoomRotate.enableRotation();
+      this.hkEnableRotate = function(){ try{
+        if(this.gl.dragRotate) this.gl.dragRotate.enable(); /* right-drag rotate */
+        if(this.gl.touchZoomRotate){ this.gl.touchZoomRotate.enable();
+          if(this.gl.touchZoomRotate.enableRotation) this.gl.touchZoomRotate.enableRotation(); } /* two-finger rotate */
+        if(this.gl.touchPitch) this.gl.touchPitch.enable();
+      }catch(e){} }; /* 2026-12-21 rotate: handlers always ON */
+      this.hkEnableRotate();
       this.loaded = false;
       this.pending = [];
       this.gl.on('load', function(){
@@ -338,12 +343,13 @@
         function cancel(id){ if(tap && (id == null || tap.id === id)) tap = null; }
         if(typeof window !== 'undefined' && window.PointerEvent){
           canvas.addEventListener('pointerdown', function(ev){
-            if(ev.button != null && ev.button > 0) return;
+            self._hkHandPointers = (self._hkHandPointers || 0) + 1; /* 2026-12-21 rotate: real hand on map */
+            if(ev.button != null && ev.button > 0){ self._hkRightDrag = true; return; } /* right-drag rotate */
             start(ev.pointerId, xy(ev));
           });
           canvas.addEventListener('pointermove', function(ev){ move(ev.pointerId, xy(ev)); });
-          canvas.addEventListener('pointerup', function(ev){ end(ev.pointerId, xy(ev)); });
-          canvas.addEventListener('pointercancel', function(ev){ cancel(ev.pointerId); });
+          canvas.addEventListener('pointerup', function(ev){ self._hkHandPointers = Math.max(0,(self._hkHandPointers||1)-1); if(!self._hkHandPointers) self._hkRightDrag = false; end(ev.pointerId, xy(ev)); });
+          canvas.addEventListener('pointercancel', function(ev){ self._hkHandPointers = Math.max(0,(self._hkHandPointers||1)-1); if(!self._hkHandPointers) self._hkRightDrag = false; cancel(ev.pointerId); });
         } else {
           canvas.addEventListener('touchstart', function(ev){
             for(var i = 0; i < ev.changedTouches.length; i++)
@@ -362,7 +368,7 @@
       })();
       ['dragstart','zoomstart','rotatestart','pitchstart'].forEach(function(evName){
         self.gl.on(evName, function(e){
-          if(e && (e.originalEvent || Date.now() > (self._hkProgUntil || 0))){ /* v9.2 touch rotate/pinch may lack originalEvent; prog camera marked */
+          if(e && (e.originalEvent || Date.now() > (self._hkProgUntil || 0) || ((evName === 'rotatestart' || evName === 'pitchstart') && ((self._hkHandPointers || 0) >= 2 || self._hkRightDrag)))){ /* 2026-12-21 hand rotate wins over follow camera */
                 if(!self.hkGestureActive) self._hkGestureBearing = self.hkBearing();
                 /* Pinch/drag wins instantly and follow stays OFF
                    until the Live/recenter button is tapped. */
@@ -394,6 +400,7 @@
         });
       });
       this.gl.on('rotate', function(){
+        if(((self._hkHandPointers || 0) >= 2 || self._hkRightDrag) && !self.hkFollowOff){ self.hkFollowOff = true; self.hkGestureActive = true; if(!self._hkManualNotified){ self._hkManualNotified = true; if(typeof self.hkOnGesture === 'function'){ try{ self.hkOnGesture('rotatestart'); }catch(err){} } } } /* 2026-12-21 hand rotate: bearing stays until dot/live tap */
         if(self.hkGestureActive && !self.hkFollowOff && Date.now() > (self._hkProgUntil || 0) && self._hkGestureBearing != null && Math.abs(((self.hkBearing() - self._hkGestureBearing + 540) % 360) - 180) > 4){ self.hkFollowOff = true; if(!self._hkManualNotified){ self._hkManualNotified = true; if(typeof self.hkOnGesture === 'function'){ try{ self.hkOnGesture('rotatestart'); }catch(err){} } } } /* v9.2 hand rotate: follow must not snap back */
         if(typeof self.hkOnRotate === 'function'){
           try{ self.hkOnRotate(self.hkBearing()); }catch(err){}
@@ -456,6 +463,7 @@
         this.gl.resize(); if(this.gl.triggerRepaint) this.gl.triggerRepaint();
         if(this.gl.dragPan) this.gl.dragPan.enable();
         if(this.gl.touchZoomRotate) this.gl.touchZoomRotate.enable();
+        if(this.hkEnableRotate) this.hkEnableRotate(); /* 2026-12-21 rotate stays enabled */
         if(this.gl.scrollZoom) this.gl.scrollZoom.enable();
         if(this.gl.doubleClickZoom) this.gl.doubleClickZoom.enable();
       }catch(e){}
@@ -471,7 +479,7 @@
       return this;
     };
     MapWrap.prototype.hkEaseCamera = function(cam){
-          if(cam.force){ this.hkFollowOff = false; this._hkManualNotified = false; this.hkGestureUntil = 0; this.hkGestureActive = false; this.hkGestureTypes = {}; try{ this.gl.resize(); if(this.gl.dragPan) this.gl.dragPan.enable(); if(this.gl.touchZoomRotate) this.gl.touchZoomRotate.enable(); }catch(e){} } /* dot tap ALWAYS returns live */
+          if(cam.force){ this.hkFollowOff = false; this._hkManualNotified = false; this.hkGestureUntil = 0; this.hkGestureActive = false; this.hkGestureTypes = {}; try{ this.gl.resize(); if(this.gl.dragPan) this.gl.dragPan.enable(); if(this.gl.touchZoomRotate) this.gl.touchZoomRotate.enable(); if(this.hkEnableRotate) this.hkEnableRotate(); }catch(e){} } /* dot tap ALWAYS returns live, rotate still ON */
       else { var _tov=document.querySelector('.hk-traffic-overlay.hk-show,#trafficFrame.hk-show'); if(_tov && _tov.offsetParent!==null && getComputedStyle(_tov).display!=='none') return; /* v10.4 data */
           if(this.hkFollowOff || this.hkGestureActive || Date.now() < this.hkGestureUntil) return; } /* hand moved map: GPS must not recenter */
       this._hkProgUntil = Date.now() + (cam.smoothFrame ? 120 : (cam.duration || 900) + 400); /* v10.5 hand rotate still detected */
