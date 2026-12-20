@@ -1727,7 +1727,7 @@
     fbPaint();
     fbBusy = true;
     el.fbMsg.textContent = '';
-    var payload = { stars: value, comment: '', ts: Date.now() };
+    var payload = { stars: value, comment: '', ts: Date.now(), customerNumber: fbCustNum || null };
     return fbWrite(payload)
       .then(function(){ fbBusy = false; fbShowDone(payload, S); return true; })
       .catch(function(){
@@ -1747,7 +1747,8 @@
     el.fbCommentSend.disabled = true;
     el.fbCommentMsg.textContent = '';
     var payload = { stars: fbSubmitted.stars, comment: text,
-      ts: (typeof fbSubmitted.ts === 'number') ? fbSubmitted.ts : Date.now() };
+      ts: (typeof fbSubmitted.ts === 'number') ? fbSubmitted.ts : Date.now(),
+      customerNumber: fbCustNum || fbSubmitted.customerNumber || null };
     return fbWrite(payload)
       .then(function(){
         fbBusy = false;
@@ -2247,6 +2248,16 @@
 
   var id = null;
   try{ id = new URLSearchParams(window.location.search).get('id'); }catch(e){ id = null; }
+  /* v10.14: customer number the driver sent this link to, hidden
+     in &c= by the driver app. Feedback carries it automatically;
+     the customer never types a number. A forwarded link opened on
+     another phone still reports this ORIGINAL number. */
+  var fbCustNum = '';
+  try{
+    var _c = new URLSearchParams(window.location.search).get('c') || '';
+    var _d = String(_c).replace(/[^0-9]/g, '');
+    if(_d.length >= 7 && _d.length <= 15) fbCustNum = '+' + _d;
+  }catch(e){ fbCustNum = ''; }
 
   /* v1.2: the customer writes into the same thread the driver (and
      the office) read — POST creates a push-keyed message under
