@@ -732,15 +732,17 @@
       lastSig = sig;
       var color = opts.color || '#9333ea';
       if (pts.length > 1) {
+        /* v10.12: delivery line dashed purple so Google jam red/orange
+           shows through the gaps on the same road (was solid weight 6
+           covering the jam line). Fallback = thinner, shorter dashes. */
         var lineOpts = {
           path: pts, map: gmap, clickable: false, zIndex: 900,
-          strokeColor: color, strokeWeight: 6,
-          strokeOpacity: opts.fallback ? 0 : 0.95
+          strokeColor: color, strokeWeight: 5,
+          strokeOpacity: 0,
+          icons: [{ icon: { path: 'M 0,-1 0,1', strokeOpacity: 0.95,
+            strokeColor: color, scale: opts.fallback ? 3 : 5 },
+            offset: '0', repeat: opts.fallback ? '14px' : '24px' }]
         };
-        if (opts.fallback) {
-          lineOpts.icons = [{ icon: { path: 'M 0,-1 0,1', strokeOpacity: 0.9,
-            strokeColor: color, scale: 4 }, offset: '0', repeat: '18px' }];
-        }
         if (!line) line = new maps.Polyline(lineOpts);
         else line.setOptions(lineOpts);
         line.setMap(gmap);
