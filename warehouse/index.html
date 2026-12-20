@@ -84,7 +84,7 @@
   #loginLangBar{justify-content:center;margin:0 0 6px;}
   #forgotBtn{display:block;width:100%;margin-top:14px;padding:6px;border:none;background:none;color:#0b5fa5;font-weight:800;font-size:.98rem;cursor:pointer;text-decoration:underline;}
   #loginOk{display:none;color:#1e6b34;background:#e8f3e2;border:1px solid #b7d9a8;border-radius:10px;padding:9px 11px;margin-top:14px;font-size:.95rem;font-weight:700;}
-  #fleetMap{position:relative;height:52vh;min-height:320px;background:#dfeae8;overflow:hidden;}
+  #fleetMap{position:relative;height:52vh;min-height:320px;background:#dfeae8;overflow:hidden;} #fleetMap canvas{touch-action:none;} .hk-map-ctls{z-index:39 !important;}
   #fleetList{max-width:900px;margin:0 auto;padding:14px 14px 30px;}
   .person{display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:#fff;border:1px solid #d7e5e2;border-radius:14px;padding:12px 14px;margin-bottom:10px;cursor:pointer;}
   /* ---- v1.2: customer chats oversight + office reply ---- */
@@ -445,7 +445,7 @@
       var pad = (opts && opts.padding) ? (Array.isArray(opts.padding) ? opts.padding[0] : opts.padding) : 40;
       try{
         this._hkProgUntil = Date.now() + 1100; this.gl.fitBounds([[west, south], [east, north]],
-          { padding: pad, duration: 600, bearing: 0, pitch: 0, essential: true });
+          { padding: pad, duration: 600, bearing: 0, pitch: 0, essential: true, maxZoom: 14 });
       }catch(e){}
       return this;
     };
@@ -464,9 +464,9 @@
       return this;
     };
     MapWrap.prototype.hkEaseCamera = function(cam){
-          var _tov=document.querySelector('.hk-traffic-overlay.hk-show,#trafficFrame.hk-show'); if(_tov && _tov.offsetParent!==null && getComputedStyle(_tov).display!=='none') return; /* v10.4 data; 2026-12-20 stale hk-show must not freeze OSM */
-      if(cam.force){ this.hkFollowOff = false; this._hkManualNotified = false; this.hkGestureUntil = 0; } /* Live/recenter tap resumes follow */
-          else if(this.hkFollowOff || this.hkGestureActive || Date.now() < this.hkGestureUntil) return; /* hand moved map: GPS must not recenter */
+          if(cam.force){ this.hkFollowOff = false; this._hkManualNotified = false; this.hkGestureUntil = 0; this.hkGestureActive = false; this.hkGestureTypes = {}; try{ this.gl.resize(); if(this.gl.dragPan) this.gl.dragPan.enable(); if(this.gl.touchZoomRotate) this.gl.touchZoomRotate.enable(); }catch(e){} } /* dot tap ALWAYS returns live */
+      else { var _tov=document.querySelector('.hk-traffic-overlay.hk-show,#trafficFrame.hk-show'); if(_tov && _tov.offsetParent!==null && getComputedStyle(_tov).display!=='none') return; /* v10.4 data */
+          if(this.hkFollowOff || this.hkGestureActive || Date.now() < this.hkGestureUntil) return; } /* hand moved map: GPS must not recenter */
       this._hkProgUntil = Date.now() + (cam.smoothFrame ? 120 : (cam.duration || 900) + 400); /* v10.5 hand rotate still detected */
       try{
         if(cam.smoothFrame && this.gl.jumpTo){ this.gl.jumpTo({ center:[cam.lng,cam.lat], zoom:(!cam.forceZoom && this.hkUserZoom != null) ? this.hkUserZoom : ((typeof cam.zoom==='number')?cam.zoom:this.gl.getZoom()), bearing:(typeof cam.bearing==='number')?cam.bearing:this.hkBearing(), pitch:(typeof cam.pitch==='number')?cam.pitch:this.hkPitch(), padding:{top:cam.paddingTop||0,bottom:0,left:0,right:0} }); return; } /* v10.5 caller already smoothed: no ease restart shake */
@@ -1043,9 +1043,10 @@
       zin.addEventListener('click', function(){ map.hkZoomBy(1); });
       zout.addEventListener('click', function(){ map.hkZoomBy(-1); });
       comp.addEventListener('click', function(){ map.hkNorthUp(); });
-      live.addEventListener('click', function(){
-        if(typeof handlers.onLive === 'function') handlers.onLive();
-      });
+      var _liveAt = 0;
+      function _goLive(ev){ if(ev){ ev.preventDefault(); ev.stopPropagation(); } var n=Date.now(); if(n-_liveAt<600) return; _liveAt=n; if(typeof handlers.onLive === 'function') handlers.onLive(); }
+      live.addEventListener('click', _goLive);
+      live.addEventListener('touchend', _goLive, { passive: false });
       container.appendChild(wrap);
       var needle = comp.querySelector('.hk-compass-needle');
       return {
@@ -1345,17 +1346,22 @@
   function fitFleet(){
     if(!map) return;
     var pts = lastPeople.filter(function(p){ return hkCoords(p); })
-      .map(function(p){ return [p.lat, p.lng]; }); /* v9.9 everyone */
-    if(pts.length === 1) map.flyTo(pts[0], 15, { duration: 0.6 });
-    else if(pts.length > 1){
-      /* v10.8 far driver (Bangladesh + Dubai): fit everyone at area
-         zoom (floor 5), never world zoom; tap a driver = street. */
-      var _la=pts.map(function(q){return q[0];}), _ln=pts.map(function(q){return q[1];});
-      var _spanLa=Math.max.apply(null,_la)-Math.min.apply(null,_la), _spanLn=Math.max.apply(null,_ln)-Math.min.apply(null,_ln);
-      if(_spanLn > 45 || _spanLa > 30)
-        map.setView([(Math.max.apply(null,_la)+Math.min.apply(null,_la))/2,(Math.max.apply(null,_ln)+Math.min.apply(null,_ln))/2], 5);
-      else map.fitBounds(pts, { padding: [50, 50] });
-    }
+      .map(function(p){ return [p.lat, p.lng]; });
+    if(!pts.length) return;
+    /* 2026-12-20 far driver (Bangladesh) must NOT zoom panel to
+       India/world: fit UAE/Dubai drivers when any exist. Far vans
+       stay on map; tap their card/dot to go there. */
+    var uae = pts.filter(function(q){ return q[0]>=22 && q[0]<=26.6 && q[1]>=51 && q[1]<=56.6; });
+    var use = uae.length ? uae : pts;
+    if(use.length === 1){ map.flyTo(use[0], 15, { duration: 0.6 }); return; }
+    var la=use.map(function(q){return q[0];}), ln=use.map(function(q){return q[1];});
+    var spanLa=Math.max.apply(null,la)-Math.min.apply(null,la), spanLn=Math.max.apply(null,ln)-Math.min.apply(null,ln);
+    if(spanLn > 3 || spanLa > 3){
+      /* no UAE cluster and drivers far apart: centre on median
+         driver at area zoom, never world/India view */
+      var sorted=use.slice().sort(function(a,b){return a[1]-b[1];});
+      map.setView(sorted[Math.floor(sorted.length/2)], 10);
+    } else map.fitBounds(use, { padding: [50, 50] });
   }
   var elLogin = document.getElementById('loginView');
   var elApp = document.getElementById('appView');
@@ -1749,6 +1755,7 @@
         liveTitle: PT('fitEveryone'),
         onLive: function(){
           /* dot tap = back to live: resume selected driver, else fit everyone */
+          followPaused = false; if(map){ map.hkFollowOff=false; map.hkGestureActive=false; map.hkGestureUntil=0; try{ map.gl.resize(); if(map.gl.dragPan) map.gl.dragPan.enable(); if(map.gl.touchZoomRotate) map.gl.touchZoomRotate.enable(); }catch(e){} }
           var _sel=null; lastPeople.forEach(function(q){ if(followId && q.id===followId) _sel=q; });
           if(_sel && typeof _sel.lat==='number'){ focusPerson(_sel); }
           else { followId = null; followPaused = false; if(mapCtls) mapCtls.setLiveOn(true); fitFleet(); }
@@ -1781,7 +1788,7 @@
     };
     /* 2026-12-20 OSM stuck guard: map may be created while panel
        was hidden/small; force real size + repaint, follow resizes. */
-    setTimeout(function(){ try{ map.invalidateSize(); map.gl.triggerRepaint(); }catch(e){} }, 300);
+    setTimeout(function(){ try{ map.invalidateSize(); map.gl.triggerRepaint(); if(map.gl.dragPan) map.gl.dragPan.enable(); if(map.gl.touchZoomRotate) map.gl.touchZoomRotate.enable(); if(map.gl.scrollZoom) map.gl.scrollZoom.enable(); if(map.gl.doubleClickZoom) map.gl.doubleClickZoom.enable(); }catch(e){} }, 300);
     window.addEventListener('resize', function(){ try{ map.invalidateSize(); }catch(e){} });
     map.hkOnRotate = function(b){
       if(mapCtls) mapCtls.setBearing(b);
@@ -2341,7 +2348,7 @@
       if(followPaused || map.hkFollowOff){ /* hand already moved map: no first-fit yank */ }
       else {
       var _on = lastPeople.filter(function(p){ return isConnected(p, now) && typeof p.lat === 'number'; });
-      if(_on.length === 1 && !followId) followId = _on[0].id; /* v9.2 one online driver: follow like app */
+      if(_on.length === 1 && !followId){ followId = _on[0].id; focusPerson(_on[0]); } /* one online: camera to van, not world */
       else fitFleet();
       }
     } /* v9.3 panel manual drag/zoom STAYS until Live tap or driver tap: no 4s auto-resume yank */
