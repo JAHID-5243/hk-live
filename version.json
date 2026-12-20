@@ -1,6 +1,6 @@
 {
-  "versionCode": 100,
-  "versionName": "10.11",
-  "apkUrl": "https://github.com/JAHID-5243/hk_cosmetics/releases/download/v10.11/hk_cosmetics_v1.apk",
-  "notes": "HK v10.11 date history in GM panel (pins/delivered/left by date)"
+  "versionCode": 101,
+  "versionName": "10.12",
+  "apkUrl": "https://github.com/JAHID-5243/hk_cosmetics/releases/download/v10.12/hk_cosmetics_v1.apk",
+  "notes": "HK v10.12 delivery line dashed purple, jam line visible"
 }
