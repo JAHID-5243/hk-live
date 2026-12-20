@@ -1746,9 +1746,10 @@
       mapCtls = HKMapUI.addControls(map, document.getElementById('fleetMap'), {
         liveTitle: PT('fitEveryone'),
         onLive: function(){
-          followId = null; followPaused = false;
-          if(mapCtls) mapCtls.setLiveOn(true);
-          fitFleet();
+          /* dot tap = back to live: resume selected driver, else fit everyone */
+          var _sel=null; lastPeople.forEach(function(q){ if(followId && q.id===followId) _sel=q; });
+          if(_sel && typeof _sel.lat==='number'){ focusPerson(_sel); }
+          else { followId = null; followPaused = false; if(mapCtls) mapCtls.setLiveOn(true); fitFleet(); }
         }
       });
       mapCtls.setLiveOn(true);
@@ -2335,21 +2336,7 @@
       if(_on.length === 1 && !followId) followId = _on[0].id; /* v9.2 one online driver: follow like app */
       else fitFleet();
     } /* v9.3 panel manual drag/zoom STAYS until Live tap or driver tap: no 4s auto-resume yank */
-    /* v10.3 panel/warehouse: paused follow resumes at edge or
-       4s after release — selected van never disappears, map
-       moves behind it lower-third nose-up. */
-    if(map && fleetFitted && followId && followPaused){
-      var _fp=null; lastPeople.forEach(function(p){ if(p.id===followId) _fp=p; });
-      if(_fp && typeof _fp.lat==='number' && typeof _fp.lng==='number'){
-        var _edge=false;
-        try{ var _pt2=map.gl.project([_fp.lng,_fp.lat]); var _c2=map.gl.getContainer();
-          _edge=_pt2.x<_c2.clientWidth*0.15||_pt2.x>_c2.clientWidth*0.85||_pt2.y<_c2.clientHeight*0.15||_pt2.y>_c2.clientHeight*0.85; }catch(e){}
-        if((_edge && Date.now()-followManualAt>1000) || Date.now()-followManualAt>4000){
-          followPaused=false; map.hkFollowOff=false; map.hkGestureUntil=0; map.hkGestureActive=false; map.hkGestureTypes={};
-          if(mapCtls) mapCtls.setLiveOn(true);
-        }
-      }
-    }
+    /* 2026-12-20 GM drag STAYS where hand left it; only dot tap / driver tap resumes live. No edge/4s auto-resume. */
     if(map && fleetFitted && followId && !followPaused){
       var fp = null;
       lastPeople.forEach(function(p){ if(p.id === followId) fp = p; });
