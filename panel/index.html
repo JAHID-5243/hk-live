@@ -2112,6 +2112,9 @@
         out.push({ token: k, stars: Math.round(f.stars),
           comment: (typeof f.comment === 'string') ? f.comment : '',
           ts: (typeof f.ts === 'number') ? f.ts : 0,
+          /* v10.14: number the driver sent the link to (auto from
+             link, customer typed nothing); '' on old links */
+          customerNumber: (typeof f.customerNumber === 'string') ? f.customerNumber : '',
           driverName: (p && p.name) || (p && p.id) || '' });
       }
     });
@@ -2136,7 +2139,7 @@
     var all = [];
     (people || []).forEach(function(p){ all = all.concat(feedbackList(p)); });
     all.sort(function(a, b){ return b.ts - a.ts; });
-    var sig = all.map(function(f){ return f.token + ':' + f.stars + ':' + f.ts + ':' + f.comment; }).join('|');
+    var sig = all.map(function(f){ return f.token + ':' + f.stars + ':' + f.ts + ':' + f.comment + ':' + f.customerNumber; }).join('|');
     if(sig === fbSig) return; /* poll re-renders must not flicker */
     fbSig = sig;
     box.innerHTML = '';
@@ -2160,6 +2163,14 @@
       when.textContent = f.ts ? (' · ' + new Date(f.ts).toLocaleString([], { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })) : '';
       head.appendChild(st); head.appendChild(who); head.appendChild(when);
       row.appendChild(head);
+      if(f.customerNumber){
+        var cn = document.createElement('div'); cn.className = 'fb-comment';
+        var ca = document.createElement('a');
+        ca.href = 'tel:' + f.customerNumber.replace(/[^+0-9]/g, '');
+        ca.textContent = '📞 ' + f.customerNumber;
+        cn.appendChild(ca);
+        row.appendChild(cn);
+      }
       if(f.comment){
         var cm = document.createElement('div'); cm.className = 'fb-comment';
         cm.textContent = f.comment;
