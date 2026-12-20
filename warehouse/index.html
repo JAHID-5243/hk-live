@@ -218,7 +218,7 @@
 </div>
 
 <script src="maplibre-gl.js"></script>
-<script src="../hk-traffic.js?v=106"></script>
+<script src="../hk-traffic.js?v=107"></script>
 <script>
   /* v2.0 MAP ENGINE (viewer + panel): MapLibre GL bundled locally
      (no CDN), the same engine + look as the driver app since v1.8.
@@ -247,6 +247,8 @@
             /* v8.1: pinch/button zoom keeps follow - van stays centred
                at the zoom the hand chose. Only drag/rotate/pitch pause. */
             if(evName === 'zoomstart'){
+              this.hkFollowOff = true; /* 2026-12-20 pinch latch: stays until dot/driver tap */
+              if(!this._hkManualNotified){ this._hkManualNotified = true; if(typeof this.hkOnGesture === 'function'){ try{ this.hkOnGesture(evName); }catch(err){} } }
               this.hkGestureActive = true; this.hkGestureUntil = Date.now() + 1200; /* v9.2 pinch: follow ease must not fight hand */
               if(this._hkGestureWatchdog) clearTimeout(this._hkGestureWatchdog);
               var selfZ = this;
@@ -462,7 +464,7 @@
       return this;
     };
     MapWrap.prototype.hkEaseCamera = function(cam){
-          if(document.querySelector('.hk-traffic-overlay.hk-show,#trafficFrame.hk-show')) return; /* v10.4 data: covered base map loads no tiles; next fix/poll after close resumes */
+          var _tov=document.querySelector('.hk-traffic-overlay.hk-show,#trafficFrame.hk-show'); if(_tov && _tov.offsetParent!==null && getComputedStyle(_tov).display!=='none') return; /* v10.4 data; 2026-12-20 stale hk-show must not freeze OSM */
       if(cam.force){ this.hkFollowOff = false; this._hkManualNotified = false; this.hkGestureUntil = 0; } /* Live/recenter tap resumes follow */
           else if(this.hkFollowOff || this.hkGestureActive || Date.now() < this.hkGestureUntil) return; /* hand moved map: GPS must not recenter */
       this._hkProgUntil = Date.now() + (cam.smoothFrame ? 120 : (cam.duration || 900) + 400); /* v10.5 hand rotate still detected */
@@ -1771,14 +1773,16 @@
       /* ANY hand drag/pinch/rotate/pitch: follow OFF until the
          Live button (fit everyone) or a driver is tapped again. */
       if(hkResumeTimer){ clearTimeout(hkResumeTimer); hkResumeTimer = null; }
-      if(followId && !followPaused){
-        followPaused = true; followManualAt = Date.now();
-        if(mapCtls) mapCtls.setLiveOn(false);
-      }
+      followPaused = true; followManualAt = Date.now(); /* 2026-12-20 latch even with no selected driver */
+      if(mapCtls) mapCtls.setLiveOn(false);
     };
     map.hkOnGestureEnd = function(evName){
       followManualAt = Date.now(); /* v8.2: resume clock at release */
     };
+    /* 2026-12-20 OSM stuck guard: map may be created while panel
+       was hidden/small; force real size + repaint, follow resizes. */
+    setTimeout(function(){ try{ map.invalidateSize(); map.gl.triggerRepaint(); }catch(e){} }, 300);
+    window.addEventListener('resize', function(){ try{ map.invalidateSize(); }catch(e){} });
     map.hkOnRotate = function(b){
       if(mapCtls) mapCtls.setBearing(b);
       Object.keys(markers).forEach(applyMarkerFacing);
@@ -2289,6 +2293,8 @@
   function render(people, now){
     lastPeople = people || [];
     ensureMap();
+    try{ var _fm=document.getElementById('fleetMap'), _cv=map&&map.gl&&map.gl.getCanvas&&map.gl.getCanvas();
+      if(_fm&&_cv&&_fm.clientWidth>0&&Math.abs(_cv.clientWidth-_fm.clientWidth)>4){ map.invalidateSize(); map.gl.triggerRepaint(); } }catch(e){} /* 2026-12-20 OSM size stuck guard */
     var connected = 0, pinsTotal = 0;
     var seen = {};
     lastPeople.forEach(function(p){
@@ -2312,7 +2318,7 @@
           markers[p.id] = mk;
         } else {
           mk.setLatLngSmooth([p.lat, p.lng], null, function(gp){ /* v10.5 selected van+camera together */
-            if(map && fleetFitted && followId === p.id && !followPaused)
+            if(map && fleetFitted && followId === p.id && !followPaused && !map.hkFollowOff)
               map.hkEaseCamera({ lat: gp.lat, lng: gp.lng, smoothFrame: true,
                 bearing: (personHeading[p.id] == null ? map.hkBearing() : personHeading[p.id]), paddingTop: Math.round(((map.gl && map.gl.getContainer && map.gl.getContainer().clientHeight) || 600) * 0.44) });
           });
@@ -2332,12 +2338,15 @@
        follow the selected driver until the GM drags the map. */
     if(map && !fleetFitted && Object.keys(seen).length){
       fleetFitted = true;
+      if(followPaused || map.hkFollowOff){ /* hand already moved map: no first-fit yank */ }
+      else {
       var _on = lastPeople.filter(function(p){ return isConnected(p, now) && typeof p.lat === 'number'; });
       if(_on.length === 1 && !followId) followId = _on[0].id; /* v9.2 one online driver: follow like app */
       else fitFleet();
+      }
     } /* v9.3 panel manual drag/zoom STAYS until Live tap or driver tap: no 4s auto-resume yank */
     /* 2026-12-20 GM drag STAYS where hand left it; only dot tap / driver tap resumes live. No edge/4s auto-resume. */
-    if(map && fleetFitted && followId && !followPaused){
+    if(map && fleetFitted && followId && !followPaused && !map.hkFollowOff){ /* 2026-12-20 manual latch: poll never recentres */
       var fp = null;
       lastPeople.forEach(function(p){ if(p.id === followId) fp = p; });
       if(fp && typeof fp.lat === 'number' && typeof fp.lng === 'number'){
