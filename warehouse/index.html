@@ -84,7 +84,7 @@
   #loginLangBar{justify-content:center;margin:0 0 6px;}
   #forgotBtn{display:block;width:100%;margin-top:14px;padding:6px;border:none;background:none;color:#0b5fa5;font-weight:800;font-size:.98rem;cursor:pointer;text-decoration:underline;}
   #loginOk{display:none;color:#1e6b34;background:#e8f3e2;border:1px solid #b7d9a8;border-radius:10px;padding:9px 11px;margin-top:14px;font-size:.95rem;font-weight:700;}
-  #fleetMap{position:relative;height:52vh;min-height:320px;background:#dfeae8;overflow:hidden;} #fleetMap canvas{touch-action:none;} .hk-map-ctls{z-index:39 !important;}
+  #fleetMap{position:relative;height:52vh;min-height:320px;background:#dfeae8;overflow:hidden;} #fleetMap canvas{touch-action:none;} #fleetMap .hk-traffic-overlay:not(.hk-show){display:none!important;pointer-events:none!important;} .hk-map-ctls{z-index:39 !important;}
   #fleetList{max-width:900px;margin:0 auto;padding:14px 14px 30px;}
   .person{display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:#fff;border:1px solid #d7e5e2;border-radius:14px;padding:12px 14px;margin-bottom:10px;cursor:pointer;}
   /* ---- v1.2: customer chats oversight + office reply ---- */
@@ -252,7 +252,7 @@
               this.hkGestureActive = true; this.hkGestureUntil = Date.now() + 1200; /* v9.2 pinch: follow ease must not fight hand */
               if(this._hkGestureWatchdog) clearTimeout(this._hkGestureWatchdog);
               var selfZ = this;
-              this._hkGestureWatchdog = setTimeout(function(){ selfZ.hkGestureTypes={}; selfZ.hkGestureActive=false; selfZ.hkGestureUntil=0; }, 3000);
+              this._hkGestureWatchdog = setTimeout(function(){ selfZ.hkGestureTypes={}; selfZ.hkGestureActive=false; selfZ.hkGestureUntil=0; selfZ._hkManualNotified=false; }, 3000); /* 2026-12-21 OSM stuck: clear notified too */
               return;
             }
             this.hkFollowOff = true;
@@ -262,12 +262,10 @@
             var self2 = this;
             this._hkGestureWatchdog = setTimeout(function(){ self2.hkGestureTypes={}; self2.hkGestureActive=false; self2.hkGestureUntil=Date.now()+300; self2._hkManualNotified=false; }, 6000);
             try{ if(this.gl.stop) this.gl.stop(); }catch(err){}
-            if(!this._hkManualNotified){
-              this._hkManualNotified = true;
-              if(typeof this.hkOnGesture === 'function'){
-                try{ this.hkOnGesture(evName); }catch(err){}
-              }
-            }
+            this._hkManualNotified = true;
+            if(typeof this.hkOnGesture === 'function'){
+              try{ this.hkOnGesture(evName); }catch(err){}
+            } /* 2026-12-21 OSM stuck: always latch follow OFF on hand drag */
           };
       this.hkOnRotate = null;   /* bearing changed (compass + truck facing) */
       this.gl = new maplibregl.Map({
@@ -450,10 +448,19 @@
       return this;
     };
     MapWrap.prototype.invalidateSize = function(){
-      if(this.hkGestureActive) return this;
-      try{ this.gl.resize(); }catch(e){}
+      try{
+        var c=this.gl.getContainer&&this.gl.getContainer(), cv=this.gl.getCanvas&&this.gl.getCanvas();
+        var mismatch=c&&cv&&c.clientWidth>0&&c.clientHeight>0&&
+          (Math.abs(cv.clientWidth-c.clientWidth)>4||Math.abs(cv.clientHeight-c.clientHeight)>4);
+        if(this.hkGestureActive&&!mismatch) return this;
+        this.gl.resize(); if(this.gl.triggerRepaint) this.gl.triggerRepaint();
+        if(this.gl.dragPan) this.gl.dragPan.enable();
+        if(this.gl.touchZoomRotate) this.gl.touchZoomRotate.enable();
+        if(this.gl.scrollZoom) this.gl.scrollZoom.enable();
+        if(this.gl.doubleClickZoom) this.gl.doubleClickZoom.enable();
+      }catch(e){}
       return this;
-    };
+    }; /* 2026-12-21 OSM stuck: real size + handlers always restored */
     MapWrap.prototype.closePopup = function(){
       if(this.currentPopup){ try{ this.currentPopup.remove(); }catch(e){} this.currentPopup = null; }
       return this;
@@ -1788,8 +1795,12 @@
     };
     /* 2026-12-20 OSM stuck guard: map may be created while panel
        was hidden/small; force real size + repaint, follow resizes. */
-    setTimeout(function(){ try{ map.invalidateSize(); map.gl.triggerRepaint(); if(map.gl.dragPan) map.gl.dragPan.enable(); if(map.gl.touchZoomRotate) map.gl.touchZoomRotate.enable(); if(map.gl.scrollZoom) map.gl.scrollZoom.enable(); if(map.gl.doubleClickZoom) map.gl.doubleClickZoom.enable(); }catch(e){} }, 300);
+    [300,1000,2500].forEach(function(ms){ setTimeout(function(){ try{ map.invalidateSize(); }catch(e){} }, ms); });
     window.addEventListener('resize', function(){ try{ map.invalidateSize(); }catch(e){} });
+    window.addEventListener('pageshow', function(){ try{ map.invalidateSize(); }catch(e){} });
+    document.addEventListener('visibilitychange', function(){ if(!document.hidden){ try{ map.invalidateSize(); }catch(e){} } });
+    try{ if(window.ResizeObserver){ var _roT=null; new ResizeObserver(function(){ if(_roT) clearTimeout(_roT); _roT=setTimeout(function(){ try{ map.invalidateSize(); }catch(e){} },120); }).observe(document.getElementById('fleetMap')); } }catch(e){}
+    /* 2026-12-21 OSM stuck: hidden/fullscreen/rotate size always recovered */
     map.hkOnRotate = function(b){
       if(mapCtls) mapCtls.setBearing(b);
       Object.keys(markers).forEach(applyMarkerFacing);
@@ -2301,7 +2312,7 @@
     lastPeople = people || [];
     ensureMap();
     try{ var _fm=document.getElementById('fleetMap'), _cv=map&&map.gl&&map.gl.getCanvas&&map.gl.getCanvas();
-      if(_fm&&_cv&&_fm.clientWidth>0&&Math.abs(_cv.clientWidth-_fm.clientWidth)>4){ map.invalidateSize(); map.gl.triggerRepaint(); } }catch(e){} /* 2026-12-20 OSM size stuck guard */
+      if(_fm&&_cv&&_fm.clientWidth>0&&_fm.clientHeight>0&&(Math.abs(_cv.clientWidth-_fm.clientWidth)>4||Math.abs(_cv.clientHeight-_fm.clientHeight)>4)){ map.invalidateSize(); } }catch(e){} /* 2026-12-20 OSM size stuck guard */
     var connected = 0, pinsTotal = 0;
     var seen = {};
     lastPeople.forEach(function(p){
@@ -2325,7 +2336,7 @@
           markers[p.id] = mk;
         } else {
           mk.setLatLngSmooth([p.lat, p.lng], null, function(gp){ /* v10.5 selected van+camera together */
-            if(map && fleetFitted && followId === p.id && !followPaused && !map.hkFollowOff)
+            if(map && fleetFitted && followId === p.id && !followPaused && !map.hkFollowOff && !map.hkGestureActive && Date.now() >= (map.hkGestureUntil||0)) /* 2026-12-21 hand wins */
               map.hkEaseCamera({ lat: gp.lat, lng: gp.lng, smoothFrame: true,
                 bearing: (personHeading[p.id] == null ? map.hkBearing() : personHeading[p.id]), paddingTop: Math.round(((map.gl && map.gl.getContainer && map.gl.getContainer().clientHeight) || 600) * 0.44) });
           });
@@ -2353,7 +2364,7 @@
       }
     } /* v9.3 panel manual drag/zoom STAYS until Live tap or driver tap: no 4s auto-resume yank */
     /* 2026-12-20 GM drag STAYS where hand left it; only dot tap / driver tap resumes live. No edge/4s auto-resume. */
-    if(map && fleetFitted && followId && !followPaused && !map.hkFollowOff){ /* 2026-12-20 manual latch: poll never recentres */
+    if(map && fleetFitted && followId && !followPaused && !map.hkFollowOff && !map.hkGestureActive && Date.now() >= (map.hkGestureUntil||0)){ /* 2026-12-21 hand wins, poll never fights drag */
       var fp = null;
       lastPeople.forEach(function(p){ if(p.id === followId) fp = p; });
       if(fp && typeof fp.lat === 'number' && typeof fp.lng === 'number'){
