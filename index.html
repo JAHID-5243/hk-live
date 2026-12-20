@@ -168,7 +168,7 @@
 </div>
 
 <script src="maplibre-gl.js"></script>
-<script src="hk-traffic.js?v=106"></script>
+<script src="hk-traffic.js?v=108"></script>
 <script>
   /* v2.0 MAP ENGINE (viewer + panel): MapLibre GL bundled locally
      (no CDN), the same engine + look as the driver app since v1.8.
@@ -1929,8 +1929,8 @@
     routeCoords = latlngs.map(function(p){ return [p[0], p[1]]; });
     if(routeLine){ try{ map.removeLayer(routeLine); }catch(e){} routeLine = null; }
     routeLine = L.polyline(latlngs, dashed
-      ? { color: '#2563eb', weight: 5, dashArray: '8 8' }
-      : { color: '#2563eb', weight: 5 }).addTo(map);
+      ? { color: '#9333ea', weight: 4, opacity: 0.85, dashArray: '6 8' }
+      : { color: '#9333ea', weight: 5, opacity: 0.95, dashArray: '14 10' }).addTo(map);
     if(lastTruckPos) anchorRouteTo(lastTruckPos);
     /* Same delivery line inside the Google traffic map. */
     if(window.__hkTrafficHandle && window.__hkTrafficHandle.setRoute){
@@ -1938,7 +1938,7 @@
       window.__hkTrafficHandle.setRoute(
         latlngs.map(function(q){ return { lat: q[0], lng: q[1] }; }),
         endPt ? [{ lat: endPt[0], lng: endPt[1], n: 1 }] : [],
-        { fallback: !!dashed, color: '#2563eb' });
+        { fallback: !!dashed, color: '#9333ea' });
     }
   }
   /* v2.0: the blue line is re-anchored to the truck on every
