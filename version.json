@@ -1,6 +1,6 @@
 {
-  "versionCode": 102,
-  "versionName": "10.13",
-  "apkUrl": "https://github.com/JAHID-5243/hk_cosmetics/releases/download/v10.13/hk_cosmetics_v1.apk",
-  "notes": "HK v10.13 voice navigation directions with distance, in-app voice mute"
+  "versionCode": 103,
+  "versionName": "10.14",
+  "apkUrl": "https://github.com/JAHID-5243/hk_cosmetics/releases/download/v10.14/hk_cosmetics_v1.apk",
+  "notes": "HK v10.14 customer feedback shows customer number auto from link"
 }
