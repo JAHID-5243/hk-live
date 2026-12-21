@@ -215,8 +215,9 @@
       fullscreenControl: false, /* our own ⛶ in the spaced stack */
       zoomControl: false, /* pinch / double-tap zoom; native +/- overlapped stack */
       clickableIcons: false,
-      headingInteractionEnabled: true,
-      tiltInteractionEnabled: true
+      headingInteractionEnabled: true, /* v10.29 hand two-finger rotate */
+      tiltInteractionEnabled: true,
+      rotateControl: true
     };
     /* Heading rotation needs Google's vector map. No Map ID is
        needed for this; if vector creation is unavailable, fall
@@ -230,6 +231,11 @@
       delete options.renderingType;
       gmap = new maps.Map(overlay, options);
     }
+    /* v10.29 rotate: heading only works on vector map; force it
+       + heading interaction on (was silently north-locked). */
+    try{ if(gmap.getRenderingType && maps.RenderingType && gmap.getRenderingType()!==maps.RenderingType.VECTOR && gmap.setRenderingType) gmap.setRenderingType(maps.RenderingType.VECTOR); }catch(e){}
+    try{ if(gmap.setHeadingInteractionEnabled) gmap.setHeadingInteractionEnabled(true); }catch(e){}
+    try{ if(gmap.setTiltInteractionEnabled) gmap.setTiltInteractionEnabled(true); }catch(e){}
     var traffic = new maps.TrafficLayer({ autoRefresh: false }) /* v10.7 data: manual 5-min refresh below */;
     traffic.setMap(gmap);
     var state = { map: gmap, traffic: traffic, trafficOn: true, buildings: false, mapType: 'default' };
@@ -918,9 +924,20 @@
           kick(); return;
         }
         this._suspect = null;
+        /* v10.29 auto nose-up: heading from actual movement.
+           Parent heading can arrive 0/stale (north mode) and the
+           jam map never rotated. Moving >=10m: travel bearing
+           is truth. Standing: keep last heading steady. */
+        var _mvB = null;
+        if (target && distM(p, target) >= 10) {
+          var _dy = p.lat - target.lat;
+          var _dx = (p.lng - target.lng) * Math.cos(p.lat * Math.PI / 180);
+          _mvB = normalizeHeading(Math.atan2(_dx, _dy) * 180 / Math.PI);
+        }
         target = { lat: p.lat, lng: p.lng };
-        /* Standing still: GPS heading jitters — keep map steady. */
-        if (heading != null && isFinite(Number(heading)) &&
+        if (_mvB != null && !(speedKmh != null && isFinite(Number(speedKmh)) && Number(speedKmh) < 3)) {
+          targetH = _mvB;
+        } else if (heading != null && isFinite(Number(heading)) &&
             !(speedKmh != null && isFinite(Number(speedKmh)) && Number(speedKmh) < 3)) {
           targetH = normalizeHeading(heading);
         }
@@ -998,19 +1015,34 @@
      so it fires before Google handles the gesture. Sync pauses the
      instant a finger lands (no fighting the drag) and latches OFF
      once the hand actually moves/pinches, until explicit recenter. */
-  function watchManual(el, state, onManual, onTap) {
-    var startX = 0, startY = 0, pointers = {};
+  function watchManual(el, state, onManual, onTap, onRotate) { /* v10.29 two-finger rotate */
+    var startX = 0, startY = 0, pointers = {}; var rotLast = null, rotAcc = 0, rotOn = false;
     var tapAt = 0, tapMoved = false, tapMulti = false;
     function count() { return Object.keys(pointers).length; }
     function down(x, y, id) {
       pointers[id] = { x: x, y: y };
       if (count() === 1) { startX = x; startY = y; tapAt = Date.now(); tapMoved = false; tapMulti = false; }
       state.touching = true; state.touchAt = Date.now(); if (count() === 1) state.dragging = false; /* v9.0: finger resting on map must NOT freeze camera (Google-like); only a real drag pauses */
-      if (count() > 1) { tapMulti = true; state.pinching = true; state.pinchAt = Date.now(); } /* v10.26 pinch zoom: follow stays, map keeps moving with van */
+      if (count() > 1) { tapMulti = true; state.pinching = true; state.pinchAt = Date.now(); rotLast = null; rotAcc = 0; rotOn = false; } /* v10.26 pinch zoom: follow stays */
     }
     function move(x, y, id) {
       if (!pointers[id]) return;
-      pointers[id] = { x: x, y: y }; state.touchAt = Date.now(); if (count() > 1) { state.pinching = true; state.pinchAt = Date.now(); }
+      pointers[id] = { x: x, y: y }; state.touchAt = Date.now(); if (count() > 1) { state.pinching = true; state.pinchAt = Date.now();
+        /* v10.29 two-finger rotate: Google heading gesture does
+           not fire in this WebView/iframe, so rotate by hand:
+           finger-pair angle delta -> map heading. >4deg total
+           before latching, so pinch zoom alone never triggers. */
+        if (onRotate && count() === 2) {
+          var _ks = Object.keys(pointers), _a = pointers[_ks[0]], _b = pointers[_ks[1]];
+          var _ang = Math.atan2(_b.y - _a.y, _b.x - _a.x) * 180 / Math.PI;
+          if (rotLast != null) {
+            var _d = ((_ang - rotLast + 540) % 360) - 180;
+            rotAcc += _d;
+            if (rotOn || Math.abs(rotAcc) > 4) { rotOn = true; onRotate(_d); }
+          }
+          rotLast = _ang;
+        }
+      }
       if (Math.hypot(x - startX, y - startY) > 14) tapMoved = true;
       /* v10.26 pinch: no manual latch - only single-finger drag pan latches */
       if (count() === 1 && Math.hypot(x - startX, y - startY) > 12) { state.dragging = true; state.dragAt = Date.now(); onManual(); }
@@ -1026,6 +1058,7 @@
         var rest = pointers[Object.keys(pointers)[0]];
         startX = rest.x; startY = rest.y; tapMoved = true;
       }
+      if (count() < 2) { rotLast = null; rotAcc = 0; rotOn = false; }
       if (count() === 0) {
         state.touching = false; state.dragging = false; state.pinching = false; state.pinchAt = Date.now();
         /* Short single-finger tap only: drag/pinch/long-press no pin.
@@ -1223,7 +1256,10 @@
       setFollow(true);
       centerOnDot(true);
     });
-    watchManual(overlay, gesture, function () { setFollow(false); });
+    watchManual(overlay, gesture, function () { setFollow(false); }, null, function (d) {
+      if (!googleState) return; setFollow(false); /* hand rotate stays until dot */
+      try { googleState.map.setHeading(normalizeHeading((googleState.map.getHeading() || 0) - d)); } catch (e) {}
+    }); /* v10.29 */
     /* Camera moves ONLY here: explicit open / ◎ recenter, or
        follow-pan to the van. Zoom is never touched after open. */
     var zoomGuardUntil = 0; var userZoomed = false; /* v9.2 */
@@ -1303,7 +1339,7 @@
           var dx = (anch.lng - cc.lng()) * 111320 * Math.cos(view.lat * Math.PI / 180);
           if (Math.hypot(dx, dy) > 140) { /* v10.27 was 25m: guard snapped camera while driving = shake */
             camCur = anch;
-            googleState.map.setCenter(camCur);
+            camMove(googleState.map, camCur, follower.heading()); /* v10.29 heading too */
           }
         } catch (e) {}
       }
@@ -1669,7 +1705,10 @@
               if (ll) showPin(ll.lat(), ll.lng());
             } catch (e) {}
           }, 350);
-        });
+        }, function (d) {
+          manualDrag2(); /* hand rotate stays until dot */
+          try { state.map.setHeading(normalizeHeading((state.map.getHeading() || 0) - d)); } catch (e) {}
+        }); /* v10.29 two-finger rotate */
       maps.event.addListener(state.map, 'click', function (e) {
         if (!e || !e.latLng) return;
         if (!gesture2.lastTapAt || Date.now() - gesture2.lastTapAt > 700) return;
@@ -1750,7 +1789,7 @@
             var dx2 = (anch2.lng - cc2.lng()) * 111320 * Math.cos(lastPos.lat * Math.PI / 180);
             if (Math.hypot(dx2, dy2) > 140) { /* v10.27 no camera snap while driving */
               camCur2 = anch2;
-              state.map.setCenter(camCur2);
+              camMove(state.map, camCur2, lastHeading2); /* v10.29 heading too */
             }
           } catch (e) {}
         }
@@ -1771,7 +1810,7 @@
               var anch3 = navAnchor(state.map, container, lastPos, lastHeading2);
               var dy3 = (anch3.lat - cc3.lat()) * 111320;
               var dx3 = (anch3.lng - cc3.lng()) * 111320 * Math.cos(lastPos.lat * Math.PI / 180);
-              if (Math.hypot(dx3, dy3) > 140) { camCur2 = anch3; state.map.setCenter(camCur2); } /* v10.27 recenter WITHOUT follower snap (snap = van jump/stop) */
+              if (Math.hypot(dx3, dy3) > 140) { camCur2 = anch3; camMove(state.map, camCur2, lastHeading2); } /* v10.29 heading too */
             }
           }
         } catch (e) {}
