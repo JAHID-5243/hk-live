@@ -89,6 +89,9 @@
   .fb-face{font-size:52px;line-height:1.15;background:none;border:none;cursor:pointer;padding:6px 5px;font-family:inherit;filter:grayscale(.55);opacity:.62;transition:transform .12s,opacity .12s,filter .12s;-webkit-tap-highlight-color:transparent;}
   .fb-face:active{transform:scale(1.18);}
   .fb-face.on{filter:none;opacity:1;transform:scale(1.22);}
+  #vFbFields{text-align:left;margin-top:6px;}
+  .fb-field-label{display:block;font-weight:800;color:#173a35;margin:12px 0 5px;}
+  #vFbName{width:100%;box-sizing:border-box;padding:12px;border:1.5px solid #b9cfd6;border-radius:10px;font-size:1rem;font-family:inherit;}
   #vFbComment{width:100%;box-sizing:border-box;padding:12px;border:1.5px solid #b9cfd6;border-radius:10px;font-size:1rem;font-family:inherit;min-height:64px;resize:vertical;margin-top:12px;}
   #vFbCommentSend{margin-top:10px;width:100%;padding:14px;border:none;border-radius:12px;font-weight:800;font-family:inherit;font-size:1.1rem;cursor:pointer;background:#0b5fa5;color:#fff;}
   #vFbCommentSend:disabled{opacity:.55;cursor:default;}
@@ -96,7 +99,7 @@
   #vFbDoneFaces{font-size:44px;line-height:1.25;}
   #vFbDoneFaces span{filter:grayscale(.7);opacity:.45;padding:0 3px;}
   #vFbDoneFaces span.on{filter:none;opacity:1;font-size:56px;}
-  #vFbDoneComment{margin:8px 0 0;color:#444;overflow-wrap:anywhere;}
+  #vFbDoneName,#vFbDoneComment{margin:8px 0 0;color:#444;overflow-wrap:anywhere;font-weight:700;}
   .v-lang-btn{padding:7px 13px;border:1.5px solid #b9cfd6;border-radius:999px;background:#fff;color:#173a35;font-weight:700;font-family:inherit;font-size:.92rem;cursor:pointer;}
   .v-lang-btn.sel{border-color:#0b5fa5;background:#e3effa;color:#0b5fa5;}
   #vChatSend{padding:12px 20px;border:none;border-radius:10px;font-weight:800;font-family:inherit;font-size:1rem;cursor:pointer;background:#0b5fa5;color:#fff;}
@@ -132,12 +135,16 @@
     </div>
     <div id="vFbDone" style="display:none;">
       <div id="vFbDoneFaces"></div>
+      <p id="vFbDoneName"></p>
       <p id="vFbDoneComment"></p>
-      <div id="vFbCommentBox" style="display:none;">
-        <textarea id="vFbComment" maxlength="300"></textarea>
-        <button id="vFbCommentSend" type="button"></button>
-        <p id="vFbCommentMsg"></p>
-      </div>
+    </div>
+    <div id="vFbFields" style="display:none;">
+      <label class="fb-field-label" id="vFbNameLabel" for="vFbName">1. Customer name =</label>
+      <input id="vFbName" type="text" maxlength="80" autocomplete="name">
+      <label class="fb-field-label" id="vFbCommentsLabel" for="vFbComment">2. Your comments =</label>
+      <textarea id="vFbComment" maxlength="300"></textarea>
+      <button id="vFbCommentSend" type="button" style="display:none;"></button>
+      <p id="vFbCommentMsg"></p>
     </div>
   </div>
   <p id="vSub"></p>
@@ -1058,6 +1065,8 @@
       chatDriver: 'ড্রাইভার',
       chatOffice: 'Hongkong Cosmetics (অফিস)',
       fbTitle: 'Delivery কেমন ছিল? একটা মুখে চাপ দিন 👇',
+      fbNameLabel: '1. Customer-এর নাম =',
+      fbCommentsLabel: '2. আপনার comments =',
       fbPh: 'কিছু লিখতে চাইলে লিখুন (ইচ্ছা হলে)…',
       fbSubmit: 'Comment পাঠান',
       fbThanks: '🙏 ধন্যবাদ! আপনার feedback পৌঁছেছে।',
@@ -1096,6 +1105,8 @@
       chatDriver: 'Driver',
       chatOffice: 'Hongkong Cosmetics (Office)',
       fbTitle: 'How was your delivery? Tap a face 👇',
+      fbNameLabel: '1. Customer name =',
+      fbCommentsLabel: '2. Your comments =',
       fbPh: 'Write a comment (optional)…',
       fbSubmit: 'Send comment',
       fbThanks: '🙏 Thank you! Your feedback has been received.',
@@ -1134,6 +1145,8 @@
       chatDriver: 'السائق',
       chatOffice: 'Hongkong Cosmetics (المكتب)',
       fbTitle: 'كيف كانت خدمة التوصيل؟ اضغط على وجه 👇',
+      fbNameLabel: '1. اسم العميل =',
+      fbCommentsLabel: '2. تعليقاتك =',
       fbPh: 'اكتب تعليقًا إن أردت…',
       fbSubmit: 'إرسال التعليق',
       fbThanks: '🙏 شكرًا! وصل تقييمك.',
@@ -1172,6 +1185,8 @@
       chatDriver: 'Driver',
       chatOffice: 'Hongkong Cosmetics (Office)',
       fbTitle: 'Delivery कैसी थी? एक face पर tap करें 👇',
+      fbNameLabel: '1. Customer का नाम =',
+      fbCommentsLabel: '2. आपके comments =',
       fbPh: 'कुछ लिखना चाहें तो लिखें (इच्छा हो तो)…',
       fbSubmit: 'Comment भेजें',
       fbThanks: '🙏 धन्यवाद! आपका feedback मिल गया।',
@@ -1210,6 +1225,8 @@
       chatDriver: 'Driver',
       chatOffice: 'Hongkong Cosmetics (Office)',
       fbTitle: 'Delivery എങ്ങനെയുണ്ടായിരുന്നു? ഒരു മുഖത്ത് അമർത്തൂ 👇',
+      fbNameLabel: '1. Customer-ന്റെ പേര് =',
+      fbCommentsLabel: '2. നിങ്ങളുടെ comments =',
       fbPh: 'എന്തെങ്കിലും എഴുതണമെങ്കിൽ എഴുതൂ (ഇഷ്ടമെങ്കിൽ)…',
       fbSubmit: 'Comment അയക്കൂ',
       fbThanks: '🙏 നന്ദി! നിങ്ങളുടെ feedback ലഭിച്ചു.',
@@ -1248,6 +1265,8 @@
       chatDriver: '司机',
       chatOffice: 'Hongkong Cosmetics（办公室）',
       fbTitle: '配送服务如何？点击一个表情 👇',
+      fbNameLabel: '1. 客户姓名 =',
+      fbCommentsLabel: '2. 您的评论 =',
       fbPh: '写下您的意见（可选）…',
       fbSubmit: '发送评论',
       fbThanks: '🙏 谢谢！已收到您的反馈。',
@@ -1432,12 +1451,16 @@
     fbForm: document.getElementById('vFbForm'),
     fbFaces: document.getElementById('vFbFaces'),
     fbComment: document.getElementById('vFbComment'),
-    fbCommentBox: document.getElementById('vFbCommentBox'),
+    fbFields: document.getElementById('vFbFields'),
+    fbName: document.getElementById('vFbName'),
+    fbNameLabel: document.getElementById('vFbNameLabel'),
+    fbCommentsLabel: document.getElementById('vFbCommentsLabel'),
     fbCommentSend: document.getElementById('vFbCommentSend'),
     fbCommentMsg: document.getElementById('vFbCommentMsg'),
     fbMsg: document.getElementById('vFbMsg'),
     fbDone: document.getElementById('vFbDone'),
     fbDoneFaces: document.getElementById('vFbDoneFaces'),
+    fbDoneName: document.getElementById('vFbDoneName'),
     fbDoneComment: document.getElementById('vFbDoneComment')
   };
 
@@ -1666,6 +1689,18 @@
       btns[i].className = 'fb-face' + (n === fbStars ? ' on' : '');
     }
   }
+  function fbPaintLabels(S){
+    el.fbNameLabel.textContent = S.fbNameLabel || '1. Customer name =';
+    el.fbCommentsLabel.textContent = S.fbCommentsLabel || '2. Your comments =';
+    el.fbComment.placeholder = S.fbPh;
+    el.fbCommentSend.textContent = S.fbSubmit;
+  }
+  function fbNameVal(){
+    return String((el.fbName && el.fbName.value) || '').trim().slice(0, 80);
+  }
+  function fbCommentVal(){
+    return String((el.fbComment && el.fbComment.value) || '').trim().slice(0, 300);
+  }
   function fbShowDone(f, S){
     el.feedback.style.display = '';
     el.fbTitle.textContent = S.fbThanks;
@@ -1679,13 +1714,19 @@
       el.fbDoneFaces.appendChild(sp);
     }
     var comment = (typeof f.comment === 'string') ? f.comment : '';
-    el.fbDoneComment.textContent = comment;
-    /* optional comment after the one-tap rating; box hidden once
-       a comment exists. Never touch the textarea value here —
-       the 3 s poll re-runs this while the customer may type. */
-    el.fbCommentBox.style.display = comment ? 'none' : '';
-    el.fbComment.placeholder = S.fbPh;
-    el.fbCommentSend.textContent = S.fbSubmit;
+    var custName = (typeof f.customerName === 'string') ? f.customerName : '';
+    el.fbDoneName.textContent = custName ?
+      ((S.fbNameLabel || '1. Customer name =') + ' ' + custName) : '';
+    el.fbDoneComment.textContent = comment ?
+      ((S.fbCommentsLabel || '2. Your comments =') + ' ' + comment) : '';
+    /* Name/comments typed before the face tap are already saved with
+       it; fields stay only while one is still missing, so the
+       customer can add it after. Never overwrite typing on poll. */
+    if(custName && !el.fbName.value) el.fbName.value = custName;
+    if(comment && !el.fbComment.value) el.fbComment.value = comment;
+    el.fbFields.style.display = (custName && comment) ? 'none' : '';
+    el.fbCommentSend.style.display = '';
+    fbPaintLabels(S);
   }
   function updateFeedback(node, S){
     if(node && typeof node.driverId === 'string' && node.driverId)
@@ -1697,6 +1738,9 @@
     el.fbDone.style.display = 'none';
     el.fbForm.style.display = '';
     el.fbTitle.textContent = S.fbTitle;
+    el.fbFields.style.display = '';
+    el.fbCommentSend.style.display = 'none';
+    fbPaintLabels(S);
     fbPaint();
   }
   function hideFeedback(){ el.feedback.style.display = 'none'; }
@@ -1727,7 +1771,7 @@
     fbPaint();
     fbBusy = true;
     el.fbMsg.textContent = '';
-    var payload = { stars: value, comment: '', ts: Date.now(), customerNumber: fbCustNum || null };
+    var payload = { stars: value, comment: fbCommentVal(), customerName: fbNameVal(), ts: Date.now(), customerNumber: fbCustNum || null };
     return fbWrite(payload)
       .then(function(){ fbBusy = false; fbShowDone(payload, S); return true; })
       .catch(function(){
@@ -1740,13 +1784,16 @@
     if(fbBusy || !fbSubmitted || !id || !fbDriverId ||
        typeof fetch !== 'function')
       return Promise.resolve(false);
-    var text = String(el.fbComment.value || '').trim().slice(0, 300);
-    if(!text) return Promise.resolve(false);
+    var text = fbCommentVal() ||
+      ((typeof fbSubmitted.comment === 'string') ? fbSubmitted.comment : '');
+    var custName = fbNameVal() ||
+      ((typeof fbSubmitted.customerName === 'string') ? fbSubmitted.customerName : '');
+    if(!text && !custName) return Promise.resolve(false);
     var S = fbLang();
     fbBusy = true;
     el.fbCommentSend.disabled = true;
     el.fbCommentMsg.textContent = '';
-    var payload = { stars: fbSubmitted.stars, comment: text,
+    var payload = { stars: fbSubmitted.stars, comment: text, customerName: custName,
       ts: (typeof fbSubmitted.ts === 'number') ? fbSubmitted.ts : Date.now(),
       customerNumber: fbCustNum || fbSubmitted.customerNumber || null };
     return fbWrite(payload)
