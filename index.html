@@ -175,7 +175,7 @@
 </div>
 
 <script src="maplibre-gl.js"></script>
-<script src="hk-traffic.js?v=110"></script>
+<script src="hk-traffic.js?v=111"></script>
 <script>
   /* v2.0 MAP ENGINE (viewer + panel): MapLibre GL bundled locally
      (no CDN), the same engine + look as the driver app since v1.8.
@@ -1977,8 +1977,8 @@
     routeCoords = latlngs.map(function(p){ return [p[0], p[1]]; });
     if(routeLine){ try{ map.removeLayer(routeLine); }catch(e){} routeLine = null; }
     routeLine = L.polyline(latlngs, dashed
-      ? { color: '#1a73e8', weight: 6, opacity: 0.9 } /* v10.22 fallback solid blue */
-      : { color: '#1a73e8', weight: 7, opacity: 1 } /* v10.22 blue solid over red/yellow jam, no dots */).addTo(map);
+      ? { color: '#1a73e8', weight: 4, opacity: 0.9 } /* v10.24 thin */
+      : { color: '#1a73e8', weight: 4, opacity: 1 } /* v10.24 thin blue on road */).addTo(map);
     if(lastTruckPos) anchorRouteTo(lastTruckPos);
     /* Same delivery line inside the Google traffic map. */
     if(window.__hkTrafficHandle && window.__hkTrafficHandle.setRoute){
