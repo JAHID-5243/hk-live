@@ -171,7 +171,7 @@
     } catch (e) {}
     return v;
   }
-  var TRAFFIC_ZOOM = 17; var LIVE_ZOOM = 17; /* v10.27 dot/follow: ~300-500m road ahead, not 18 (too close) */ var FOLLOW_ZOOM_MIN = 14.8, FOLLOW_ZOOM_MAX = 18; /* v10.28 pinch zoom in/out must work, no clamp fight */ /* v10.7 data drastic: ~4x less Google tile area */ /* v10.4 data: jam lines still visible, ~4x less tile area */ /* street level: traffic lines visible */
+  var TRAFFIC_ZOOM = 17.2; var LIVE_ZOOM = 17.2; /* v10.33 Jahid: a bit zoom-in, ~400m road ahead of van (0.72*~600px*mpp) */ var FOLLOW_ZOOM_MIN = 14.8, FOLLOW_ZOOM_MAX = 18; /* v10.28 pinch zoom in/out must work, no clamp fight */ /* v10.7 data drastic: ~4x less Google tile area */ /* v10.4 data: jam lines still visible, ~4x less tile area */ /* street level: traffic lines visible */
 
   /* v9.1 Google Maps navigation style (Jahid video 2026-12-17
      19:39): van anchored in the LOWER third pointing UP, road
@@ -760,7 +760,7 @@
   }
 
   function makeRouteDrawer(maps, gmap) {
-    var line = null, casing = null, stopMarkers = [], lastSig = '';
+    var line = null, casing = null, stopMarkers = [], lastSig = '', lastPts = null, lastStopsSig = ''; /* v10.33 */
     var headPos = null, headIn = false, headAt = 0;
     /* v10.26 line head = smoothed van pos, updated every frame:
        line never torn/behind/side of the van. */
@@ -794,10 +794,16 @@
     }
     function setHead(pos) {
       if (!pos || !isFinite(pos.lat) || !isFinite(pos.lng)) return;
+      /* v10.33 line shake: 90ms throttle made head jump ~11x/s
+         while van glides every frame. Follow every frame;
+         skip only sub-0.3m jitter. */
+      if (headPos) {
+        var _dy = (pos.lat - headPos.lat) * 111320;
+        var _dx = (pos.lng - headPos.lng) * 111320 * Math.cos(pos.lat * Math.PI / 180);
+        if (Math.hypot(_dx, _dy) < 0.3) return;
+      }
       headPos = { lat: pos.lat, lng: pos.lng };
-      var now = Date.now();
-      if (now - headAt < 90) return; /* smooth, no redraw shake */
-      headAt = now; applyHead();
+      applyHead();
     }
     function clean(pts) {
       var out = [];
@@ -836,9 +842,33 @@
         pts = trimBehind([headPos].concat(pts), headPos).slice(1);
       }
       if (headPos && pts.length === 1) pts = [headPos, pts[0]]; /* v10.32 never no line */
+      /* v10.33 line stuck/shake: every 700ms tick trimBehind
+         shortened pts, sig changed, whole polyline was redrawn
+         (setOptions) = flicker/shake, and on road change the
+         redraw fought the new route. If new pts are just the
+         trimmed suffix of the drawn line (same road ahead) and
+         stops unchanged, keep the drawn line, move only head. */
+      var stopsSig = JSON.stringify([stops || [], !!opts.fallback, opts.color || '']);
+      if (line && lastPts && pts.length > 1 && stopsSig === lastStopsSig) {
+        var _off = -1;
+        for (var _oi = 0; _oi < Math.min(80, lastPts.length); _oi++) {
+          var _oy = (pts[0].lat - lastPts[_oi].lat) * 111320;
+          var _ox = (pts[0].lng - lastPts[_oi].lng) * 111320 * Math.cos(pts[0].lat * Math.PI / 180);
+          if (Math.hypot(_ox, _oy) < 2) { _off = _oi; break; }
+        }
+        if (_off >= 0 && lastPts.length - _off >= pts.length - 1) {
+          var _same = true, _chk = Math.min(pts.length, lastPts.length - _off);
+          for (var _ci = 1; _ci < _chk; _ci++) {
+            var _cy = (pts[_ci].lat - lastPts[_off + _ci].lat) * 111320;
+            var _cx = (pts[_ci].lng - lastPts[_off + _ci].lng) * 111320 * Math.cos(pts[_ci].lat * Math.PI / 180);
+            if (Math.hypot(_cx, _cy) > 2) { _same = false; break; }
+          }
+          if (_same) { lastPts = pts; applyHead(); return; }
+        }
+      }
       var sig = JSON.stringify([pts, stops || [], !!opts.fallback, opts.color || '']);
       if (sig === lastSig) { applyHead(); return; }
-      lastSig = sig; headIn = false;
+      lastSig = sig; lastPts = pts; lastStopsSig = stopsSig; headIn = false;
       var color = opts.color || '#1a73e8';
       if (pts.length > 1) {
         /* v10.22: SOLID blue delivery line (Jahid: no dot-dot purple).
@@ -920,11 +950,11 @@
       var age = Math.min(ageRaw, 1.4); /* v10.27 linear prediction: decaying age made van slow-then-jump every fix (shake/stop) */
       var pred = { lat: target.lat + vel.lat * age, lng: target.lng + vel.lng * age };
       if (distM(cur, pred) > 500) { cur = pred; } /* teleport / big jump: snap, no long swoop */
-      var k = 1 - Math.exp(-dt / 350); /* v10.27 glide tracks constant speed, no lag pulse */
+      var k = 1 - Math.exp(-dt / 450); /* v10.33 gentler glide: van no shake (camera same pos) */
       cur.lat += (pred.lat - cur.lat) * k;
       cur.lng += (pred.lng - cur.lng) * k;
       var dh = ((targetH - curH + 540) % 360) - 180;
-      curH = normalizeHeading(curH + dh * (1 - Math.exp(-dt / 450))); /* v10.27 map rotates with turn, not late */ /* v10.5 heading no shake */
+      curH = normalizeHeading(curH + dh * (1 - Math.exp(-dt / 600))); /* v10.33 rotate smooth, no shake */
       onFrame({ lat: cur.lat, lng: cur.lng }, curH);
       if (ageRaw < 10 || distM(cur, pred) > 0.3 || Math.abs(dh) > 0.5) raf = requestAnimationFrame(step); /* v10.22 keep rolling through GPS gaps */
       else lastT = 0;
@@ -940,7 +970,7 @@
             var v = { lat: (p.lat - target.lat) / dt, lng: (p.lng - target.lng) / dt };
             var sp = distM(p, target) / dt; /* m/s */
             if (sp < 1.5 || distM(p, target) < 3) { vel.lat *= 0.4; vel.lng *= 0.4; } /* v10.25 jitter deadband */ /* standing: no jitter wander */
-            else if (sp < 45) { var w = Math.max(0.3, Math.min(0.55, dt / (dt + 0.8))); /* v10.27 velocity keeps up: no stop-start */ vel.lat = vel.lat * (1 - w) + v.lat * w; vel.lng = vel.lng * (1 - w) + v.lng * w; } /* v10.5 time-weighted velocity */
+            else if (sp < 45) { var w = Math.max(0.25, Math.min(0.4, dt / (dt + 1.2))); /* v10.33 velocity gentler: no surge shake */ vel.lat = vel.lat * (1 - w) + v.lat * w; vel.lng = vel.lng * (1 - w) + v.lng * w; } /* v10.5 time-weighted velocity */
             else { vel = { lat: 0, lng: 0 }; }
           }
         }
@@ -1383,7 +1413,7 @@
       updateFleet(); /* v9.3 all drivers, online+offline */
       var view = liveView(map, opts);
       if(!fleetMode) follower.fix(view, view.heading, view.speed); /* fleet: camera never yanked */
-      if(!fleetMode && routeDrawer) routeDrawer.setHead(view);
+      /* v10.33 raw GPS head overwrote smoothed head = line shake; follower frame owns head */
       if(turnZoom && !fleetMode) turnZoom.update(opts.getTurnDist ? opts.getTurnDist() : (pendingRoute && pendingRoute.opts ? pendingRoute.opts.turnDistM : null));
       if (dot) {
         if (!follow) { dot.setPosition({ lat: view.lat, lng: view.lng }); dot.setHeading(view.heading); }
@@ -1413,7 +1443,7 @@
           if (!fleetMode && !userZoomed && googleState.map.getZoom() < FOLLOW_ZOOM_MIN)
             googleState.map.setZoom(TRAFFIC_ZOOM); /* v9.2 user zoom-out (minus) must stay */
           var cc = googleState.map.getCenter();
-          var anch = navAnchor(googleState.map, overlay, view, follower.heading());
+          var anch = navAnchor(googleState.map, overlay, follower.current() || view, follower.heading()); /* v10.33 guard on smoothed pos, no snap */
           var dy = (anch.lat - cc.lat()) * 111320;
           var dx = (anch.lng - cc.lng()) * 111320 * Math.cos(view.lat * Math.PI / 180);
           if (Math.hypot(dx, dy) > 140) { /* v10.27 was 25m: guard snapped camera while driving = shake */
@@ -1857,8 +1887,8 @@
           } else if (!searchRouteDest2) {
             routeDrawer2.update(data.route, data.stops,
               { fallback: !!data.fallback });
-          } else if (searchRoutePts2 && Date.now() - searchRouteAt2 > 4000 &&
-              hkDistToRouteM(lastPos, searchRoutePts2) > 60) {
+          } else if (searchRoutePts2 && Date.now() - searchRouteAt2 > 1500 &&
+              hkDistToRouteM(lastPos, searchRoutePts2) > 40) { /* v10.33 road change: line not stuck */
             drawSearchRoute2(); /* other road: line follows fast */
           } /* else: keep search line, empty update must not erase it */
         }
@@ -1874,7 +1904,7 @@
           lastPos = { lat: lat, lng: lng };
           if(!dot2Shown){ dot2Shown = true; dot2 = makeVan(maps, state.map, lastPos, data.heading); if(data.van) dot2.setVan(data.van); }
           follower2.fix(lastPos, data.heading, data.speedKmh); /* always track, even inspecting */
-          routeDrawer2.setHead(lastPos);
+          /* v10.33 raw head removed: follower smoothed head only */
           if (searchRouteDest2 && !searchRoutePts2) drawSearchRoute2(); /* v10.30 */
           if (!follow2 && dot2) { dot2.setPosition(lastPos); dot2.setHeading(data.heading); }
           if ((firstReal2 || bigJump2) && !pinPos && !manualPan2) { /* v10.16 manual view never yanked */
@@ -1910,7 +1940,7 @@
               state.traffic.setMap(state.map);
             if (!userZoomed2 && state.map.getZoom() < FOLLOW_ZOOM_MIN) state.map.setZoom(LIVE_ZOOM); /* v10.27 follow zoom band */
             var cc2 = state.map.getCenter();
-            var anch2 = navAnchor(state.map, container, lastPos, lastHeading2);
+            var anch2 = navAnchor(state.map, container, follower2.current() || lastPos, lastHeading2); /* v10.33 */
             var dy2 = (anch2.lat - cc2.lat()) * 111320;
             var dx2 = (anch2.lng - cc2.lng()) * 111320 * Math.cos(lastPos.lat * Math.PI / 180);
             if (Math.hypot(dx2, dy2) > 140) { /* v10.27 no camera snap while driving */
