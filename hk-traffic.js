@@ -172,7 +172,7 @@
     } catch (e) {}
     return v;
   }
-  var TRAFFIC_ZOOM = 17.2; var LIVE_ZOOM = 17.9; /* v10.40 live pin/dot tap: more zoom (Jahid: too far up); follow/open zoom unchanged 17.2 (~400m ahead) */ var FOLLOW_ZOOM_MIN = 14.8, FOLLOW_ZOOM_MAX = 18; /* v10.28 pinch zoom in/out must work, no clamp fight */ /* v10.7 data drastic: ~4x less Google tile area */ /* v10.4 data: jam lines still visible, ~4x less tile area */ /* street level: traffic lines visible */
+  var TRAFFIC_ZOOM = 17.2; var LIVE_ZOOM = 18.2; /* v10.42 Jam live pin/dot tap: slightly more zoom (Jahid: only Google Jam, not free map); follow/open zoom unchanged 17.2 (~400m ahead) */ var FOLLOW_ZOOM_MIN = 14.8, FOLLOW_ZOOM_MAX = 18.2; /* v10.42 follow +/- clamp must not pull live-pin zoom back */ /* v10.28 pinch zoom in/out must work, no clamp fight */ /* v10.7 data drastic: ~4x less Google tile area */ /* v10.4 data: jam lines still visible, ~4x less tile area */ /* street level: traffic lines visible */
 
   /* v9.1 Google Maps navigation style (Jahid video 2026-12-17
      19:39): van anchored in the LOWER third pointing UP, road
