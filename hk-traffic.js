@@ -576,12 +576,20 @@
     });
   }
   function hkDistToRouteM(p, pts) {
-    var best = Infinity;
-    (pts || []).forEach(function (q) {
-      var dy = (p.lat - q.lat) * 111320;
-      var dx = (p.lng - q.lng) * 111320 * Math.cos(q.lat * Math.PI / 180);
-      var d = Math.hypot(dx, dy); if (d < best) best = d;
-    });
+    /* v10.39 segment distance, not vertex-only: sparse highway
+       geometry made off-road detection late (other road, line
+       stayed) and false (on road but far from a vertex). */
+    var best = Infinity, kx = 111320 * Math.cos(p.lat * Math.PI / 180);
+    pts = pts || [];
+    for (var i = 0; i < pts.length; i++) {
+      var a = pts[i], b = pts[Math.min(i + 1, pts.length - 1)];
+      var ax = (a.lng - p.lng) * kx, ay = (a.lat - p.lat) * 111320;
+      var ex = (b.lng - a.lng) * kx, ey = (b.lat - a.lat) * 111320;
+      var len2 = ex * ex + ey * ey;
+      var tt = len2 ? Math.max(0, Math.min(1, -(ax * ex + ay * ey) / len2)) : 0;
+      var d = Math.hypot(ax + ex * tt, ay + ey * tt);
+      if (d < best) best = d;
+    }
     return best;
   }
 
@@ -876,7 +884,12 @@
                        lng: (typeof q.lng === 'function') ? q.lng() : q.lng });
           }
           var pr = projectOnRoute(arr, headPos);
-          if (pr && pr.d < 60) { hpPos = pr.pt; drop = pr.seg; }
+          /* v10.39 other road: was pr.d<60 only, so off-route the
+             head spur connected van back to old route BEHIND him
+             (false line). Always drop points behind projection;
+             on road head sits on road, off road head is the van
+             and line goes to route AHEAD only. */
+          if (pr) { drop = pr.seg; if (pr.d < 60) hpPos = pr.pt; }
         }
         /* v10.32 plain {lat,lng} in MVCArray broke rendering: real LatLng */
         var hp = (maps.LatLng) ? new maps.LatLng(hpPos.lat, hpPos.lng) : hpPos;
@@ -958,7 +971,7 @@
          projection replaces raw-GPS spur, behind points gone */
       if (headPos && pts.length > 1) {
         var _pr = projectOnRoute(pts, headPos);
-        if (_pr && _pr.d < 60) pts = [_pr.pt].concat(pts.slice(_pr.seg + 1));
+        if (_pr) pts = [(_pr.d < 60 ? _pr.pt : headPos)].concat(pts.slice(_pr.seg + 1)); /* v10.39 no behind line, other road too */
       }
       /* v10.33 line stuck/shake: every 700ms tick trimBehind
          shortened pts, sig changed, whole polyline was redrawn
@@ -987,7 +1000,7 @@
       var sig = JSON.stringify([pts, stops || [], !!opts.fallback, opts.color || '']);
       if (sig === lastSig) { applyHead(); return; }
       lastSig = sig; lastPts = pts; lastStopsSig = stopsSig; headIn = false;
-      var color = opts.color || '#1a73e8';
+      var color = opts.color || '#0a4fc4'; /* v10.39 darker blue, clearer (Jahid) */
       if (pts.length > 1) {
         /* v10.37 Jahid: red/yellow jam must sit ON TOP of the
            blue delivery line. Google TrafficLayer has no zIndex
@@ -1001,14 +1014,14 @@
            clearly readable on clear roads. */
         var casingOpts = { path: pts, map: gmap, clickable: false,
           zIndex: 899, strokeColor: color,
-          strokeWeight: 9, strokeOpacity: 0.22 }; /* v10.37 pale underlay, jam shows through */
+          strokeWeight: 10, strokeOpacity: 0.30 }; /* v10.39 darker underlay, jam still shows through */
         if (!casing) casing = new maps.Polyline(casingOpts);
         else casing.setOptions(casingOpts);
         casing.setMap(gmap);
         var lineOpts = {
           path: pts, map: gmap, clickable: false, zIndex: 900,
           strokeColor: color, strokeWeight: 6, /* v10.37 wider + translucent: jam colour on top */
-          strokeOpacity: opts.fallback ? 0.5 : 0.6 /* v10.38 dash icons removed: dashes crawled/shook as head moved; translucent solid still lets jam show through on top */
+          strokeOpacity: opts.fallback ? 0.55 : 0.78 /* v10.39 darker/clearer blue; red/yellow jam still shows through on top */
         };
         if (!line) line = new maps.Polyline(lineOpts);
         else line.setOptions(lineOpts);
@@ -1775,8 +1788,8 @@
         if (route && route.length > 1) {
           searchRouteDest = null; searchRoutePts = null; searchRouteSeq++;
         } else if (searchRouteDest) {
-          if (searchRoutePts && Date.now() - searchRouteAt > 4000 &&
-              hkDistToRouteM(liveView(map, opts), searchRoutePts) > 60)
+          if (searchRoutePts && Date.now() - searchRouteAt > 800 &&
+              hkDistToRouteM(liveView(map, opts), searchRoutePts) > 25) /* v10.39 other road: line changes suddenly */
             drawSearchRoute(); /* other road: line follows fast */
           return;
         }
@@ -2112,8 +2125,8 @@
           } else if (!searchRouteDest2) {
             routeDrawer2.update(data.route, data.stops,
               { fallback: !!data.fallback });
-          } else if (searchRoutePts2 && Date.now() - searchRouteAt2 > 1500 &&
-              hkDistToRouteM(lastPos, searchRoutePts2) > 40) { /* v10.33 road change: line not stuck */
+          } else if (searchRoutePts2 && Date.now() - searchRouteAt2 > 800 &&
+              hkDistToRouteM(lastPos, searchRoutePts2) > 25) { /* v10.39 other road: line changes suddenly */
             drawSearchRoute2(); /* other road: line follows fast */
           } /* else: keep search line, empty update must not erase it */
         }
