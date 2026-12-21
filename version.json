@@ -1,6 +1,6 @@
 {
-  "versionCode": 108,
-  "versionName": "10.19",
-  "apkUrl": "https://github.com/JAHID-5243/hk_cosmetics/releases/download/v10.19/hk_cosmetics_v1.apk",
-  "notes": "HK v10.19 speaker voice ON by default (dong off only), route line reroutes fast"
+  "versionCode": 109,
+  "versionName": "10.20",
+  "apkUrl": "https://github.com/JAHID-5243/hk_cosmetics/releases/download/v10.20/hk_cosmetics_v1.apk",
+  "notes": "HK v10.20 sound fix: app never lowers phone volume, dong off, speaker voice works"
 }
