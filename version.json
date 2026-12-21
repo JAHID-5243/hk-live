@@ -1,6 +1,6 @@
 {
-  "versionCode": 124,
-  "versionName": "10.35",
-  "apkUrl": "https://github.com/JAHID-5243/hk_cosmetics/releases/download/v10.35/hk_cosmetics_v1.apk",
-  "notes": "HK v10.35 van fully smooth, no slight stick"
+  "versionCode": 125,
+  "versionName": "10.36",
+  "apkUrl": "https://github.com/JAHID-5243/hk_cosmetics/releases/download/v10.36/hk_cosmetics_v1.apk",
+  "notes": "HK v10.36 zoom after rotate, blue line stable, jam minutes"
 }
