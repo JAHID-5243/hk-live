@@ -171,7 +171,7 @@
     } catch (e) {}
     return v;
   }
-  var TRAFFIC_ZOOM = 17.2; var LIVE_ZOOM = 17.2; /* v10.33 Jahid: a bit zoom-in, ~400m road ahead of van (0.72*~600px*mpp) */ var FOLLOW_ZOOM_MIN = 14.8, FOLLOW_ZOOM_MAX = 18; /* v10.28 pinch zoom in/out must work, no clamp fight */ /* v10.7 data drastic: ~4x less Google tile area */ /* v10.4 data: jam lines still visible, ~4x less tile area */ /* street level: traffic lines visible */
+  var TRAFFIC_ZOOM = 17.2; var LIVE_ZOOM = 17.45; /* v10.34 live pin/dot tap: slightly more zoom; follow/open zoom unchanged 17.2 (~400m ahead) */ var FOLLOW_ZOOM_MIN = 14.8, FOLLOW_ZOOM_MAX = 18; /* v10.28 pinch zoom in/out must work, no clamp fight */ /* v10.7 data drastic: ~4x less Google tile area */ /* v10.4 data: jam lines still visible, ~4x less tile area */ /* street level: traffic lines visible */
 
   /* v9.1 Google Maps navigation style (Jahid video 2026-12-17
      19:39): van anchored in the LOWER third pointing UP, road
@@ -933,7 +933,7 @@
      jump-stop-jump. */
   function makeFollower(onFrame) {
     var cur = null, target = null, vel = { lat: 0, lng: 0 };
-    var curH = 0, targetH = 0, lastFixT = 0, raf = null, lastT = 0, active = false;
+    var curH = 0, targetH = 0, lastFixT = 0, lastDistinctT = 0, raf = null, lastT = 0, active = false; /* v10.34 */
     function distM(a, b) {
       var dy = (a.lat - b.lat) * 111320;
       var dx = (a.lng - b.lng) * 111320 * Math.cos(a.lat * Math.PI / 180);
@@ -947,7 +947,7 @@
       /* v10.25 full frame rate: 30fps cap made van/camera shake */
       var dt = lastT ? Math.min(100, Math.max(1, now - lastT)) : 16.7; lastT = now;
       var ageRaw = Math.max((Date.now() - lastFixT) / 1000, 0);
-      var age = Math.min(ageRaw, 1.4); /* v10.27 linear prediction: decaying age made van slow-then-jump every fix (shake/stop) */
+      var age = ageRaw <= 1.4 ? ageRaw : 1.4 + 1.6 * (1 - Math.exp(-(ageRaw - 1.4) / 1.6)); /* v10.34 soft horizon: hard 1.4s cap stopped van 1-2s in GPS gaps; now eases, never freezes, bounded +1.6s */
       var pred = { lat: target.lat + vel.lat * age, lng: target.lng + vel.lng * age };
       if (distM(cur, pred) > 500) { cur = pred; } /* teleport / big jump: snap, no long swoop */
       var k = 1 - Math.exp(-dt / 450); /* v10.33 gentler glide: van no shake (camera same pos) */
@@ -964,12 +964,28 @@
         if (!p || !isFinite(p.lat) || !isFinite(p.lng)) return;
         var now = Date.now();
         if (!cur) { cur = { lat: p.lat, lng: p.lng }; curH = targetH = normalizeHeading(heading || 0); }
+        else if (target && lastFixT && distM(p, target) < 0.5) {
+          /* v10.34 Jahid: van stopped 1-2s then moved. Parent sends
+             same coords every 700ms between real GPS fixes; treating
+             each duplicate as a stop (vel*=0.4 + clock reset) froze
+             the van, next real fix surged it. Stale duplicate while
+             moving: keep velocity + prediction clock, van rolls on.
+             Duplicate >=4s or speed <3km/h = real stop, fall through. */
+          var _velMs = Math.hypot(vel.lat * 111320, vel.lng * 111320 * Math.cos(p.lat * Math.PI / 180));
+          var _slow = speedKmh != null && isFinite(Number(speedKmh)) && Number(speedKmh) < 3;
+          if (_velMs > 1.5 && !_slow && now - (lastDistinctT || lastFixT) < 4000) {
+            if (heading != null && isFinite(Number(heading))) targetH = normalizeHeading(heading);
+            kick(); return;
+          }
+          vel.lat *= 0.4; vel.lng *= 0.4; /* real stop: ease to the fix */
+          target = { lat: p.lat, lng: p.lng }; lastFixT = now; kick(); return;
+        }
         else if (target && lastFixT) {
           var dt = (now - lastFixT) / 1000;
           if (dt > 0.2 && dt < 5) {
             var v = { lat: (p.lat - target.lat) / dt, lng: (p.lng - target.lng) / dt };
             var sp = distM(p, target) / dt; /* m/s */
-            if (sp < 1.5 || distM(p, target) < 3) { vel.lat *= 0.4; vel.lng *= 0.4; } /* v10.25 jitter deadband */ /* standing: no jitter wander */
+            if ((sp < 1.5 || distM(p, target) < 3) && !(speedKmh != null && isFinite(Number(speedKmh)) && Number(speedKmh) >= 5)) { vel.lat *= 0.4; vel.lng *= 0.4; } /* v10.34 moving speed: tiny fix must not kill rolling velocity */
             else if (sp < 45) { var w = Math.max(0.25, Math.min(0.4, dt / (dt + 1.2))); /* v10.33 velocity gentler: no surge shake */ vel.lat = vel.lat * (1 - w) + v.lat * w; vel.lng = vel.lng * (1 - w) + v.lng * w; } /* v10.5 time-weighted velocity */
             else { vel = { lat: 0, lng: 0 }; }
           }
@@ -1003,6 +1019,7 @@
           var _dx = (p.lng - target.lng) * Math.cos(p.lat * Math.PI / 180);
           _mvB = normalizeHeading(Math.atan2(_dx, _dy) * 180 / Math.PI);
         }
+        if (!target || distM(p, target) >= 0.5) lastDistinctT = now; /* v10.34 */
         target = { lat: p.lat, lng: p.lng };
         if (_mvB != null && !(speedKmh != null && isFinite(Number(speedKmh)) && Number(speedKmh) < 3)) {
           targetH = _mvB;
@@ -1015,7 +1032,7 @@
       snap: function (p, heading) {
         if (!p || !isFinite(p.lat) || !isFinite(p.lng)) return;
         cur = { lat: p.lat, lng: p.lng }; target = { lat: p.lat, lng: p.lng };
-        vel = { lat: 0, lng: 0 }; lastFixT = Date.now();
+        vel = { lat: 0, lng: 0 }; lastFixT = Date.now(); lastDistinctT = lastFixT; /* v10.34 */
         if (heading != null && isFinite(Number(heading))) { curH = targetH = normalizeHeading(heading); }
         onFrame({ lat: cur.lat, lng: cur.lng }, curH); kick();
       },
