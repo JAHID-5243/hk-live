@@ -932,7 +932,7 @@
      (short lag) — map moves behind, van stays centred, no pulsing
      jump-stop-jump. */
   function makeFollower(onFrame) {
-    var cur = null, target = null, vel = { lat: 0, lng: 0 };
+    var cur = null, target = null, vel = { lat: 0, lng: 0 }, curVel = { lat: 0, lng: 0 }; /* v10.35 van's own continuous velocity */
     var curH = 0, targetH = 0, lastFixT = 0, lastDistinctT = 0, raf = null, lastT = 0, active = false; /* v10.34 */
     function distM(a, b) {
       var dy = (a.lat - b.lat) * 111320;
@@ -947,12 +947,25 @@
       /* v10.25 full frame rate: 30fps cap made van/camera shake */
       var dt = lastT ? Math.min(100, Math.max(1, now - lastT)) : 16.7; lastT = now;
       var ageRaw = Math.max((Date.now() - lastFixT) / 1000, 0);
-      var age = ageRaw <= 1.4 ? ageRaw : 1.4 + 1.6 * (1 - Math.exp(-(ageRaw - 1.4) / 1.6)); /* v10.34 soft horizon: hard 1.4s cap stopped van 1-2s in GPS gaps; now eases, never freezes, bounded +1.6s */
+      var age = ageRaw <= 2.8 ? ageRaw : 2.8 + 1.8 * (1 - Math.exp(-(ageRaw - 2.8) / 1.8)); /* v10.35 full-speed prediction through normal GPS gaps (was easing from 1.4s = van went slow, slight stick <1s); soft only after 2.8s, bounded +1.8s */
+      var dAge = ageRaw <= 2.8 ? 1 : Math.exp(-(ageRaw - 2.8) / 1.8); /* predicted-point speed factor */
       var pred = { lat: target.lat + vel.lat * age, lng: target.lng + vel.lng * age };
-      if (distM(cur, pred) > 500) { cur = pred; } /* teleport / big jump: snap, no long swoop */
-      var k = 1 - Math.exp(-dt / 450); /* v10.33 gentler glide: van no shake (camera same pos) */
-      cur.lat += (pred.lat - cur.lat) * k;
-      cur.lng += (pred.lng - cur.lng) * k;
+      if (distM(cur, pred) > 500) { cur = pred; curVel = { lat: vel.lat, lng: vel.lng }; } /* teleport / big jump: snap, no long swoop */
+      /* v10.35 Jahid: still slight stick/slow <1s. Old exponential
+         glide set van speed = (pred-cur)/450ms, so every GPS fix
+         (pred jumps a few m) changed van speed instantly = stick,
+         then surge. Critically-damped spring (tau 750ms) with
+         velocity feed-forward: van velocity itself is continuous,
+         a fix can only bend it gradually. Same pos drives camera. */
+      var tau = 750, steps = Math.max(1, Math.ceil(dt / 16.7)), h = dt / steps;
+      for (var i = 0; i < steps; i++) {
+        var aLat = (pred.lat - cur.lat) * 1000000 / (tau * tau) + 2 * (vel.lat * dAge - curVel.lat) * 1000 / tau;
+        var aLng = (pred.lng - cur.lng) * 1000000 / (tau * tau) + 2 * (vel.lng * dAge - curVel.lng) * 1000 / tau;
+        curVel.lat += aLat * h / 1000; curVel.lng += aLng * h / 1000;
+        var vMs = Math.hypot(curVel.lat * 111320, curVel.lng * 111320 * Math.cos(cur.lat * Math.PI / 180));
+        if (vMs > 55) { var sc = 55 / vMs; curVel.lat *= sc; curVel.lng *= sc; } /* catch-up cap, no swoop */
+        cur.lat += curVel.lat * h / 1000; cur.lng += curVel.lng * h / 1000;
+      }
       var dh = ((targetH - curH + 540) % 360) - 180;
       curH = normalizeHeading(curH + dh * (1 - Math.exp(-dt / 600))); /* v10.33 rotate smooth, no shake */
       onFrame({ lat: cur.lat, lng: cur.lng }, curH);
@@ -986,7 +999,7 @@
             var v = { lat: (p.lat - target.lat) / dt, lng: (p.lng - target.lng) / dt };
             var sp = distM(p, target) / dt; /* m/s */
             if ((sp < 1.5 || distM(p, target) < 3) && !(speedKmh != null && isFinite(Number(speedKmh)) && Number(speedKmh) >= 5)) { vel.lat *= 0.4; vel.lng *= 0.4; } /* v10.34 moving speed: tiny fix must not kill rolling velocity */
-            else if (sp < 45) { var w = Math.max(0.25, Math.min(0.4, dt / (dt + 1.2))); /* v10.33 velocity gentler: no surge shake */ vel.lat = vel.lat * (1 - w) + v.lat * w; vel.lng = vel.lng * (1 - w) + v.lng * w; } /* v10.5 time-weighted velocity */
+            else if (sp < 45) { var w = Math.max(0.15, Math.min(0.32, dt / (dt + 2.0))); /* v10.35 velocity steadier: GPS timing noise must not pulse van speed */ vel.lat = vel.lat * (1 - w) + v.lat * w; vel.lng = vel.lng * (1 - w) + v.lng * w; } /* v10.5 time-weighted velocity */
             else { vel = { lat: 0, lng: 0 }; }
           }
         }
@@ -1032,7 +1045,7 @@
       snap: function (p, heading) {
         if (!p || !isFinite(p.lat) || !isFinite(p.lng)) return;
         cur = { lat: p.lat, lng: p.lng }; target = { lat: p.lat, lng: p.lng };
-        vel = { lat: 0, lng: 0 }; lastFixT = Date.now(); lastDistinctT = lastFixT; /* v10.34 */
+        vel = { lat: 0, lng: 0 }; curVel = { lat: 0, lng: 0 }; lastFixT = Date.now(); lastDistinctT = lastFixT; /* v10.34/v10.35 */
         if (heading != null && isFinite(Number(heading))) { curH = targetH = normalizeHeading(heading); }
         onFrame({ lat: cur.lat, lng: cur.lng }, curH); kick();
       },
