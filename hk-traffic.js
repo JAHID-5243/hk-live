@@ -268,6 +268,10 @@
     overlay.onAdd=function(){var panes=overlay.getPanes();(panes.overlayMouseTarget||panes.overlayLayer).appendChild(el);};
     overlay.onRemove=function(){if(el.parentNode)el.parentNode.removeChild(el);};
     overlay.draw=function(){
+      /* v10.22 van never disappears: if Google pane dropped the
+         element (style/heading change), put it back on top. */
+      if(!el.parentNode){try{var _pn=overlay.getPanes();if(_pn)(_pn.overlayMouseTarget||_pn.overlayLayer).appendChild(el);}catch(e){}}
+      el.style.zIndex='9999';el.style.display='block';el.style.visibility='visible';el.style.opacity='1';
       var proj=overlay.getProjection();if(!proj)return;
       var pt=proj.fromLatLngToDivPixel(new maps.LatLng(cur.lat,cur.lng));if(!pt)return;
       var mh=0;try{mh=(typeof gmap.getHeading==='function'&&gmap.getHeading())||0;}catch(e){}
@@ -708,7 +712,7 @@
   }
 
   function makeRouteDrawer(maps, gmap) {
-    var line = null, stopMarkers = [], lastSig = '';
+    var line = null, casing = null, stopMarkers = [], lastSig = '';
     function clean(pts) {
       var out = [];
       (pts || []).forEach(function (q) {
@@ -730,23 +734,26 @@
       var sig = JSON.stringify([pts, stops || [], !!opts.fallback, opts.color || '']);
       if (sig === lastSig) return;
       lastSig = sig;
-      var color = opts.color || '#9333ea';
+      var color = opts.color || '#1a73e8';
       if (pts.length > 1) {
-        /* v10.12: delivery line dashed purple so Google jam red/orange
-           shows through the gaps on the same road (was solid weight 6
-           covering the jam line). Fallback = thinner, shorter dashes. */
+        /* v10.22: SOLID blue delivery line (Jahid: no dot-dot purple).
+           White casing under it keeps blue readable over red/yellow/
+           green jam lines on the same road. */
+        var casingOpts = { path: pts, map: gmap, clickable: false,
+          zIndex: 899, strokeColor: '#ffffff',
+          strokeWeight: opts.fallback ? 9 : 11, strokeOpacity: 0.95 };
+        if (!casing) casing = new maps.Polyline(casingOpts);
+        else casing.setOptions(casingOpts);
+        casing.setMap(gmap);
         var lineOpts = {
           path: pts, map: gmap, clickable: false, zIndex: 900,
-          strokeColor: color, strokeWeight: 5,
-          strokeOpacity: 0,
-          icons: [{ icon: { path: 'M 0,-1 0,1', strokeOpacity: 0.95,
-            strokeColor: color, scale: opts.fallback ? 3 : 5 },
-            offset: '0', repeat: opts.fallback ? '14px' : '24px' }]
+          strokeColor: color, strokeWeight: opts.fallback ? 6 : 7,
+          strokeOpacity: opts.fallback ? 0.9 : 1
         };
         if (!line) line = new maps.Polyline(lineOpts);
         else line.setOptions(lineOpts);
         line.setMap(gmap);
-      } else if (line) line.setMap(null);
+      } else { if (line) line.setMap(null); if (casing) casing.setMap(null); }
       var list = (stops || []).filter(function (q) {
         return q && isFinite(Number(q.lat)) && isFinite(Number(q.lng));
       });
@@ -804,16 +811,16 @@
       if (lastT && now - lastT < 33) { raf = requestAnimationFrame(step); return; } /* v9.8 heat: ~30fps, not 60 */
       var dt = lastT ? Math.min(100, Math.max(1, now - lastT)) : 16.7; lastT = now;
       var ageRaw = Math.max((Date.now() - lastFixT) / 1000, 0);
-      var age = 1.6 * (1 - Math.exp(-Math.min(ageRaw, 3) / 1.6)); /* v10.5 decaying prediction: no hard stop/shake between fixes */
+      var age = 2.4 * (1 - Math.exp(-Math.min(ageRaw, 6) / 2.4)); /* v10.22 longer decaying prediction: GPS gap never freezes/loses van */
       var pred = { lat: target.lat + vel.lat * age, lng: target.lng + vel.lng * age };
       if (distM(cur, pred) > 500) { cur = pred; } /* teleport / big jump: snap, no long swoop */
-      var k = 1 - Math.exp(-dt / 320); /* v10.5 gentler glide */
+      var k = 1 - Math.exp(-dt / 260); /* v10.22 tighter glide, van glued to predicted path */
       cur.lat += (pred.lat - cur.lat) * k;
       cur.lng += (pred.lng - cur.lng) * k;
       var dh = ((targetH - curH + 540) % 360) - 180;
       curH = normalizeHeading(curH + dh * (1 - Math.exp(-dt / 450))); /* v10.5 heading no shake */
       onFrame({ lat: cur.lat, lng: cur.lng }, curH);
-      if (ageRaw < 3 || distM(cur, pred) > 0.3 || Math.abs(dh) > 0.5) raf = requestAnimationFrame(step);
+      if (ageRaw < 10 || distM(cur, pred) > 0.3 || Math.abs(dh) > 0.5) raf = requestAnimationFrame(step); /* v10.22 keep rolling through GPS gaps */
       else lastT = 0;
     }
     return {
