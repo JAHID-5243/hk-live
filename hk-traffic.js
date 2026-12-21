@@ -119,7 +119,7 @@
       script.defer = true;
       script.src = 'https://maps.googleapis.com/maps/api/js?key=' +
         encodeURIComponent(GOOGLE_MAPS_KEY) +
-        '&callback=__hkGoogleMapsReady&loading=async';
+        '&callback=__hkGoogleMapsReady&loading=async&libraries=maps'; /* v10.32 maps lib: RenderingType/vector heading */
       script.onerror = function () {
         if (settled) return;
         settled = true;
@@ -222,9 +222,10 @@
     /* Heading rotation needs Google's vector map. No Map ID is
        needed for this; if vector creation is unavailable, fall
        back to the normal map. */
-    if (maps.RenderingType && maps.RenderingType.VECTOR) {
-      options.renderingType = maps.RenderingType.VECTOR;
-    }
+    /* v10.32: async load left RenderingType undefined -> raster
+       map -> setHeading/hand rotate silently ignored. String
+       value works even if the enum is not loaded yet. */
+    options.renderingType = (maps.RenderingType && maps.RenderingType.VECTOR) || 'VECTOR';
     var gmap;
     try { gmap = new maps.Map(overlay, options); }
     catch (e) {
@@ -233,7 +234,7 @@
     }
     /* v10.29 rotate: heading only works on vector map; force it
        + heading interaction on (was silently north-locked). */
-    try{ if(gmap.getRenderingType && maps.RenderingType && gmap.getRenderingType()!==maps.RenderingType.VECTOR && gmap.setRenderingType) gmap.setRenderingType(maps.RenderingType.VECTOR); }catch(e){}
+    try{ if(gmap.getRenderingType && gmap.getRenderingType()!=='VECTOR' && gmap.setRenderingType) gmap.setRenderingType((maps.RenderingType&&maps.RenderingType.VECTOR)||'VECTOR'); }catch(e){} /* v10.32 */
     try{ if(gmap.setHeadingInteractionEnabled) gmap.setHeadingInteractionEnabled(true); }catch(e){}
     try{ if(gmap.setTiltInteractionEnabled) gmap.setTiltInteractionEnabled(true); }catch(e){}
     var traffic = new maps.TrafficLayer({ autoRefresh: false }) /* v10.7 data: manual 5-min refresh below */;
@@ -764,13 +765,17 @@
     /* v10.26 line head = smoothed van pos, updated every frame:
        line never torn/behind/side of the van. */
     function applyHead() {
-      if (!line || !headPos) return;
+      if (!headPos || (!line && !casing)) return;
       try {
+        /* v10.32 TRUE CAUSE line invisible: plain {lat,lng} put
+           into Google MVCArray path (insertAt/setAt need a real
+           LatLng) broke the polyline rendering. Convert. */
+        var hp = (maps.LatLng) ? new maps.LatLng(headPos.lat, headPos.lng) : headPos;
         [line, casing].forEach(function (pl) {
           if (!pl) return;
           var path = pl.getPath();
           if (!path || !path.getLength()) return;
-          if (headIn) path.setAt(0, headPos); else path.insertAt(0, headPos);
+          if (headIn) path.setAt(0, hp); else path.insertAt(0, hp);
         });
         headIn = true;
       } catch (e) {}
@@ -830,6 +835,7 @@
         if (Math.hypot(_hdx, _hdy) < 80) pts.shift();
         pts = trimBehind([headPos].concat(pts), headPos).slice(1);
       }
+      if (headPos && pts.length === 1) pts = [headPos, pts[0]]; /* v10.32 never no line */
       var sig = JSON.stringify([pts, stops || [], !!opts.fallback, opts.color || '']);
       if (sig === lastSig) { applyHead(); return; }
       lastSig = sig; headIn = false;
@@ -843,7 +849,7 @@
           strokeWeight: 8, strokeOpacity: 0.55 }; /* v10.25 casing for slightly thicker blue */
         if (!casing) casing = new maps.Polyline(casingOpts);
         else casing.setOptions(casingOpts);
-        casing.setMap(gmap); applyHead();
+        casing.setMap(gmap);
         var lineOpts = {
           path: pts, map: gmap, clickable: false, zIndex: 900,
           strokeColor: color, strokeWeight: 5, /* v10.25 slightly thicker blue, still on road */
@@ -852,6 +858,7 @@
         if (!line) line = new maps.Polyline(lineOpts);
         else line.setOptions(lineOpts);
         line.setMap(gmap);
+        applyHead(); /* v10.32 head glued AFTER both lines exist */
       } else { if (line) line.setMap(null); if (casing) casing.setMap(null); }
       var list = (stops || []).filter(function (q) {
         return q && isFinite(Number(q.lat)) && isFinite(Number(q.lng));
@@ -1064,7 +1071,7 @@
            not fire in this WebView/iframe, so rotate by hand:
            finger-pair angle delta -> map heading. >4deg total
            before latching, so pinch zoom alone never triggers. */
-        if (onRotate && count() === 2) {
+        if (false && onRotate && count() === 2) { /* v10.32 touch detector below (pointercancel killed rotate) */
           var _ks = Object.keys(pointers), _a = pointers[_ks[0]], _b = pointers[_ks[1]];
           var _ang = Math.atan2(_b.y - _a.y, _b.x - _a.x) * 180 / Math.PI;
           if (rotLast != null) {
@@ -1119,6 +1126,29 @@
        must never stick, or the camera freezes and the van leaves. */
     window.addEventListener('blur',function(){pointers={};state.touching=false;state.dragging=false;state.pinching=false;},false);
     document.addEventListener('visibilitychange',function(){if(document.hidden){pointers={};state.touching=false;state.dragging=false;state.pinching=false;}},false);
+    /* v10.32 hand rotate via TOUCH always: Android WebView fires
+       pointercancel for the 2nd finger when Google grabs the
+       pinch, so pointer-based rotate never accumulated. Touch
+       angle delta -> onRotate. Single-finger tap/drag untouched:
+       this listener only acts with exactly 2 touches. */
+    var tRotLast = null, tRotAcc = 0, tRotOn = false;
+    el.addEventListener('touchmove', function (e) {
+      if (!onRotate || !e.touches || e.touches.length !== 2) { tRotLast = null; return; }
+      var a = e.touches[0], b = e.touches[1];
+      var ang = Math.atan2(b.clientY - a.clientY, b.clientX - a.clientX) * 180 / Math.PI;
+      if (tRotLast != null) {
+        var d = ((ang - tRotLast + 540) % 360) - 180;
+        tRotAcc += d;
+        if (tRotOn) onRotate(d);
+        else if (Math.abs(tRotAcc) > 2) { tRotOn = true; onRotate(tRotAcc); }
+      }
+      tRotLast = ang;
+    }, { capture: true, passive: true });
+    ['touchend','touchcancel'].forEach(function (ev) {
+      el.addEventListener(ev, function (e) {
+        if (!e.touches || e.touches.length < 2) { tRotLast = null; tRotAcc = 0; tRotOn = false; }
+      }, { capture: true, passive: true });
+    });
     if (typeof window !== 'undefined' && window.PointerEvent) return;
     el.addEventListener('touchstart', function (e) {
       for (var i = 0; i < e.changedTouches.length; i++) {
