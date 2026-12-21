@@ -1,6 +1,6 @@
 {
-  "versionCode": 109,
-  "versionName": "10.20",
-  "apkUrl": "https://github.com/JAHID-5243/hk_cosmetics/releases/download/v10.20/hk_cosmetics_v1.apk",
-  "notes": "HK v10.20 sound fix: app never lowers phone volume, dong off, speaker voice works"
+  "versionCode": 110,
+  "versionName": "10.21",
+  "apkUrl": "https://github.com/JAHID-5243/hk_cosmetics/releases/download/v10.21/hk_cosmetics_v1.apk",
+  "notes": "HK v10.21 dong off, line change fast, voice direction speaks"
 }
