@@ -44,11 +44,11 @@
       'border-radius:12px;padding:11px 13px;font:700 14px/1.4 system-ui,sans-serif;',
       'box-shadow:0 2px 10px rgba(0,0,0,.3)}',
       '.hk-traffic-msg.hk-show{display:block}',
-      '.hk-pin-card{position:absolute;left:12px;right:12px;bottom:12px;z-index:55;display:none;background:#fff;border-radius:14px;padding:12px;box-shadow:0 2px 14px rgba(0,0,0,.4);font:600 14px system-ui,sans-serif;color:#173a35}',
+      '.hk-pin-card{position:absolute;left:50%;transform:translateX(-50%);width:min(300px,calc(100% - 24px));bottom:10px;z-index:55;display:none;background:#fff;border-radius:12px;padding:9px;box-shadow:0 2px 14px rgba(0,0,0,.4);font:600 13px system-ui,sans-serif;color:#173a35}',
       '.hk-pin-card.hk-show{display:block}',
-      '.hk-pin-card input{width:100%;box-sizing:border-box;padding:10px;border:1px solid #bbb;border-radius:9px;font-size:16px;margin:8px 0}',
+      '.hk-pin-card input{width:100%;box-sizing:border-box;padding:7px;border:1px solid #bbb;border-radius:8px;font-size:16px;margin:6px 0}',
       '.hk-pin-card .hk-pin-row{display:flex;gap:8px}',
-      '.hk-pin-card button{flex:1;min-height:48px;border:none;border-radius:10px;font-weight:800;font-size:15px;cursor:pointer}',
+      '.hk-pin-card button{flex:1;min-height:40px;border:none;border-radius:9px;font-weight:800;font-size:14px;cursor:pointer}',
       '.hk-pin-save{background:#0b5fa5;color:#fff}.hk-pin-del{background:#1a73e8;color:#fff}.hk-pin-cancel{background:#eee;color:#333}',
       '.hk-gvan{position:absolute;width:84px;height:84px;pointer-events:none;z-index:999;will-change:transform}',
       '.hk-gvan-rot{width:84px;height:84px;transform-origin:50% 50%}',
@@ -906,13 +906,14 @@
       pointers[id] = { x: x, y: y };
       if (count() === 1) { startX = x; startY = y; tapAt = Date.now(); tapMoved = false; tapMulti = false; }
       state.touching = true; state.touchAt = Date.now(); if (count() === 1) state.dragging = false; /* v9.0: finger resting on map must NOT freeze camera (Google-like); only a real drag pauses */
-      if (count() > 1) { tapMulti = true; state.pinching = true; state.pinchAt = Date.now(); } /* v9.2 pinch/rotate: camera must not fight hand */
+      if (count() > 1) { tapMulti = true; state.pinching = true; state.pinchAt = Date.now(); onManual(); } /* v10.16 pinch/rotate latches manual until live/dot tap */
     }
     function move(x, y, id) {
       if (!pointers[id]) return;
       pointers[id] = { x: x, y: y }; state.touchAt = Date.now(); if (count() > 1) { state.pinching = true; state.pinchAt = Date.now(); }
       if (Math.hypot(x - startX, y - startY) > 14) tapMoved = true;
-      if (count() === 1 && Math.hypot(x - startX, y - startY) > 12) { state.dragging = true; state.dragAt = Date.now(); onManual(); } /* drag only; pinch keeps follow */
+      if (count() > 1) onManual(); /* v10.16 pinch zoom stays, no auto live return */
+      if (count() === 1 && Math.hypot(x - startX, y - startY) > 12) { state.dragging = true; state.dragAt = Date.now(); onManual(); }
     }
     function up(id, x, y, cancelled) {
       var wasSingle = count() === 1 && !!pointers[id];
@@ -1084,8 +1085,8 @@
     fsBtn.classList.add('hk-show'); /* customer/panel: always visible */
     var zinBtn=document.createElement('button'); zinBtn.type='button'; zinBtn.className='hk-traffic-zoom'; zinBtn.textContent='+'; zinBtn.title='Zoom in'; zinBtn.setAttribute('aria-label','Zoom in');
     var zoutBtn=document.createElement('button'); zoutBtn.type='button'; zoutBtn.className='hk-traffic-zoom'; zoutBtn.textContent='−'; zoutBtn.title='Zoom out'; zoutBtn.setAttribute('aria-label','Zoom out');
-    zinBtn.addEventListener('click',function(){ if(googleState){ userZoomed=true; zoomPauseUntil=Date.now()+900; googleState.map.setZoom(Math.min(20,(googleState.map.getZoom()||16)+1)); } });
-    zoutBtn.addEventListener('click',function(){ if(googleState){ userZoomed=true; zoomPauseUntil=Date.now()+900; googleState.map.setZoom(Math.max(3,(googleState.map.getZoom()||16)-1)); } }); /* v9.3 zoom stays */
+    zinBtn.addEventListener('click',function(){ if(googleState){ userZoomed=true; zoomPauseUntil=Date.now()+900; setFollow(false); googleState.map.setZoom(Math.min(20,(googleState.map.getZoom()||16)+1)); } });
+    zoutBtn.addEventListener('click',function(){ if(googleState){ userZoomed=true; zoomPauseUntil=Date.now()+900; setFollow(false); googleState.map.setZoom(Math.max(3,(googleState.map.getZoom()||16)-1)); } }); /* v9.3 zoom stays */
     ctlStack.appendChild(zinBtn); ctlStack.appendChild(zoutBtn);
     ctlStack.appendChild(fsBtn);
     ctlStack.appendChild(recenterBtn);
@@ -1097,10 +1098,10 @@
     fsBtn.addEventListener('click', function(){
       var full = container.classList.toggle('hk-full');
       try{ if(full && container.requestFullscreen) container.requestFullscreen().catch(function(){}); else if(!full && document.fullscreenElement) document.exitFullscreen(); }catch(e){}
-      if(fleetMode){ setFollow(false); } else setFollow(true); /* fullscreen = follow van, map moves behind; fleet manual stays */
-      setTimeout(function(){ try{ if(googleState) window.google.maps.event.trigger(googleState.map,'resize'); }catch(e){} if(!fleetMode) centerOnDot(false); },80); /* 2026-12-20 fullscreen resize only, manual view stays */
+      if(fleetMode) setFollow(false); /* v10.16 fullscreen never ends manual view; only live/dot tap returns */
+      setTimeout(function(){ try{ if(googleState) window.google.maps.event.trigger(googleState.map,'resize'); }catch(e){} if(!fleetMode && follow) centerOnDot(false); },80);
     });
-    document.addEventListener('fullscreenchange', function(){ if(!document.fullscreenElement) container.classList.remove('hk-full'); if(fleetMode){ setFollow(false); } else setFollow(true); setTimeout(function(){ try{ if(googleState) window.google.maps.event.trigger(googleState.map,'resize'); }catch(e){} if(!fleetMode) centerOnDot(false); },80); /* 2026-12-20 fullscreen resize only, manual view stays */ });
+    document.addEventListener('fullscreenchange', function(){ if(!document.fullscreenElement) container.classList.remove('hk-full'); if(fleetMode) setFollow(false); setTimeout(function(){ try{ if(googleState) window.google.maps.event.trigger(googleState.map,'resize'); }catch(e){} if(!fleetMode && follow) centerOnDot(false); },80); }); /* v10.16 manual stays */
     function setFollow(on) {
       if (!on) { googleMovedByUser = true; lastManualAt = Date.now(); } /* v8.2: was after follow=on, never recorded */
       follow = on;
@@ -1177,16 +1178,7 @@
       if (gesture.touching && Date.now() - (gesture.touchAt || 0) > 2500)
         { gesture.touching = false; gesture.dragging = false; gesture.pinching = false; }
       if (gesture.dragging || gesture.pinching) lastManualAt = Date.now();
-      /* 2026-12-20 GM/warehouse jam: hand drag/pinch STAYS until ◎ tap. No van-off-screen auto refit. */
-      /* v9.0 edge guarantee: van near edge/off screen + no real
-         drag = follow resumes NOW, pin/search/manual timers
-         cannot let it disappear. */
-      if (!fleetMode && !gesture.dragging && !gesture.pinching && vanOffScreen(googleState.map, view) &&
-          Date.now() - lastManualAt > 1000) {
-        searchPlace = null; if (searchHi) searchHi.clear();
-        if (!follow) setFollow(true);
-        centerOnDot(false);
-      }
+      /* v10.16: hand drag/pinch/zoom STAYS forever until live/dot tap. No van-off-screen, no 4/8s auto return. */
       /* v8.7: camera guarantee - even if rAF/follower stalls in
          the iframe, follow keeps the van centred on every tick. */
       if (follow && !gesture.dragging && !gesture.pinching && Date.now()>=zoomPauseUntil) {
@@ -1207,15 +1199,6 @@
             googleState.map.setCenter(camCur);
           }
         } catch (e) {}
-      }
-      /* v8.2: hand pause is brief everywhere - 4s after release
-         follow resumes by itself (12s if inspecting a search
-         place), so the map moves behind and van never disappears. */
-      if (!fleetMode && !follow && !gesture.dragging && !gesture.pinching &&
-          ((!searchPlace && Date.now() - lastManualAt > 4000) ||
-           Date.now() - lastManualAt > 8000)) {
-        searchPlace = null; if (searchHi) searchHi.clear();
-        setFollow(true);
       }
     }
 
@@ -1287,7 +1270,7 @@
           ctlStack.insertBefore(layersCtl.btn, recenterBtn); /* fs / layers / recenter, 12px gaps */
           if (pendingRoute) routeDrawer.update(pendingRoute.route, pendingRoute.stops, pendingRoute.opts);
           maps.event.addListener(googleState.map, 'dragstart', function () { setFollow(false); });
-          maps.event.addListener(googleState.map, 'zoom_changed', function () { if (Date.now() > zoomGuardUntil) { userZoomed = true; zoomPauseUntil = Date.now() + 900; } }); /* v9.3 pinch/wheel/button zoom stays */
+          maps.event.addListener(googleState.map, 'zoom_changed', function () { if (Date.now() > zoomGuardUntil) { userZoomed = true; zoomPauseUntil = Date.now() + 900; if (!fleetMode) setFollow(false); } }); /* v10.16 hand zoom latches manual */
           /* zoom is never set programmatically after open, so any
              zoom change is the hand (+/- buttons, pinch, dblclick) */
           /* zoom +/- or pinch-zoom keeps follow: van stays centred */
@@ -1422,7 +1405,7 @@
         /* v7.6 Jahid: search tap only SHOWS the place zoomed
            (ring + name). NO pin falls by itself — pin drops
            only when he taps the map himself. */
-        if (follow2) setFollow2(false);
+        manualDrag2();
         searchPlace2 = { lat: lat, lng: lng, name: name || '' };
         try { state.map.setCenter({ lat: lat, lng: lng }); state.map.setZoom(17); } catch (e) {}
         searchHi2.show(lat, lng);
@@ -1461,7 +1444,7 @@
         if (follow2) setFollow2(false);
         recenter2.classList.add('hk-show'); /* Back to live appears */
       }
-      var zoomGuard2Until = 0; var userZoomed2 = false; zoomFn2=function(d){ userZoomed2=true; state.map.setZoom(Math.max(3,Math.min(20,(state.map.getZoom()||16)+d))); }; /* v9.2 */
+      var zoomGuard2Until = 0; var userZoomed2 = false; zoomFn2=function(d){ userZoomed2=true; manualDrag2(); state.map.setZoom(Math.max(3,Math.min(20,(state.map.getZoom()||16)+d))); }; /* v9.2 */
       function centerOnDot2(heading, zoomStreet) {
         if (heading != null && isFinite(Number(heading))) lastHeading2 = normalizeHeading(heading);
         camCur2 = navAnchor(state.map, container, lastPos, lastHeading2);
@@ -1511,7 +1494,7 @@
         /* Pinning = inspecting this exact place: stop follow so
            GPS recentering cannot carry the map (and pin) away
            while the driver names/saves it. ◎ resumes follow. */
-        if (follow2) setFollow2(false);
+        manualDrag2();
         pinSent = {};
         pinPos = { lat: lat, lng: lng }; pinPos.at = Date.now();
         if (!pinMarker) {
@@ -1545,13 +1528,13 @@
         pinCard.classList.remove('hk-show');
         if (pinMarker) pinMarker.setMap(null);
         pinPos = null; pinSent = {};
-        setFollow2(true); /* pin done: back to following the van */
+        manualDrag2(); /* v10.16 pin done: map stays, live/dot tap returns */
       });
       pinCard.querySelector('.hk-pin-cancel').addEventListener('click', function () {
         pinCard.classList.remove('hk-show');
         if (pinMarker) pinMarker.setMap(null);
         pinPos = null;
-        setFollow2(true); /* accidental tap cancelled: follow again, van centred */
+        manualDrag2(); /* v10.16 pin cancelled: map stays until live/dot tap */
       });
       /* projection fallback if Google click does not fire */
       var projOverlay = null;
@@ -1584,7 +1567,7 @@
         showPin(e.latLng.lat(), e.latLng.lng());
       });
       maps.event.addListener(state.map, 'dragstart', manualDrag2);
-      maps.event.addListener(state.map, 'zoom_changed', function () { if (Date.now() > zoomGuard2Until) userZoomed2 = true; }); /* v9.2 */
+      maps.event.addListener(state.map, 'zoom_changed', function () { if (Date.now() > zoomGuard2Until) { userZoomed2 = true; manualDrag2(); } }); /* v10.16 hand zoom latches manual */
       /* zoom never set programmatically => any zoom change = hand */
       /* zoom_changed also fires on fullscreen resize: never kill follow (van would drive off). Drag/pinch-drag handled by watchManual/dragstart. */
       window.addEventListener('message', function (event) {
@@ -1616,7 +1599,7 @@
           if(!dot2Shown){ dot2Shown = true; dot2 = makeVan(maps, state.map, lastPos, data.heading); if(data.van) dot2.setVan(data.van); }
           follower2.fix(lastPos, data.heading, data.speedKmh); /* always track, even inspecting */
           if (!follow2 && dot2) { dot2.setPosition(lastPos); dot2.setHeading(data.heading); }
-          if ((firstReal2 || bigJump2) && !pinPos) {
+          if ((firstReal2 || bigJump2) && !pinPos && !manualPan2) { /* v10.16 manual view never yanked */
             /* v10.6 first real fix / new country: street zoom on
                the phone wherever it is, even if he had zoomed
                out to world looking for it. */
@@ -1640,18 +1623,7 @@
         if (gesture2.touching && Date.now() - (gesture2.touchAt || 0) > 2500)
           { gesture2.touching = false; gesture2.dragging = false; gesture2.pinching = false; }
         if (gesture2.dragging || gesture2.pinching) lastManualAt2 = Date.now();
-        /* v9.0 edge guarantee (video 2026-12-17: van drove
-           straight off the top of a still jam map): van near
-           edge/off screen + no real drag = follow NOW. */
-        if (!gesture2.dragging && !gesture2.pinching && !pinPos && vanOffScreen(state.map, lastPos) && /* v10.3 edge beats manual pan: van never disappears */
-            Date.now() - lastManualAt2 > 1000) {
-          searchPlace2 = null; searchHi2.clear();
-          if (!follow2) setFollow2(true);
-          centerOnDot2(data.heading, false);
-        }
-        /* v8.7: pin/search pause is capped - jam map must move. */
-        if (!manualPan2 && !follow2 && pinPos && Date.now() - (pinPos.at || 0) > 20000)
-          setFollow2(true);
+        /* v10.16: no edge/timer auto return — only live/dot tap. */
         if (follow2 && !gesture2.dragging && !gesture2.pinching) {
           try {
             /* v8.9 Google-like: jam lines on, street zoom, centred */
@@ -1669,29 +1641,16 @@
             }
           } catch (e) {}
         }
-        /* v8.2: 4s after finger release follow resumes itself
-           (pin card open = only pause; search place 12s). Map
-           moves behind, van centred, never disappears. */
-        if (!manualPan2 && !follow2 && !gesture2.dragging && !gesture2.pinching && !pinPos &&
-            ((!searchPlace2 && Date.now() - lastManualAt2 > 4000) ||
-             Date.now() - lastManualAt2 > 8000)) {
-          searchPlace2 = null; searchHi2.clear();
-          setFollow2(true);
-        }
       });
       setFollow2(true); /* start following: ◎ hidden, van centred */
-      /* v9.0: independent 700ms guard - even if parent GPS
-         messages or rAF stall, a van at the edge recentres. */
+      /* v10.16: guard only keeps camera centred while following;
+         manual view is never pulled back to live. */
       setInterval(function () {
         if (gesture2.dragging || gesture2.pinching) return;
         if (gesture2.touching && Date.now() - (gesture2.touchAt || 0) > 2500)
           { gesture2.touching = false; gesture2.dragging = false; gesture2.pinching = false; }
         try {
-          if (!pinPos && vanOffScreen(state.map, lastPos) && /* v10.3 edge beats manual pan */
-              Date.now() - lastManualAt2 > 1000) {
-            if (!follow2) setFollow2(true);
-            centerOnDot2(null, false);
-          } else if (follow2) {
+          if (follow2) {
             var cc3 = state.map.getCenter();
             if (cc3) {
               var anch3 = navAnchor(state.map, container, lastPos, lastHeading2);
