@@ -171,7 +171,7 @@
     } catch (e) {}
     return v;
   }
-  var TRAFFIC_ZOOM = 14; /* v10.7 data drastic: ~4x less Google tile area */ /* v10.4 data: jam lines still visible, ~4x less tile area */ /* street level: traffic lines visible */
+  var TRAFFIC_ZOOM = 14; var LIVE_ZOOM = 18; /* v10.24 dot tap ~200-300m on van */ /* v10.7 data drastic: ~4x less Google tile area */ /* v10.4 data: jam lines still visible, ~4x less tile area */ /* street level: traffic lines visible */
 
   /* v9.1 Google Maps navigation style (Jahid video 2026-12-17
      19:39): van anchored in the LOWER third pointing UP, road
@@ -720,6 +720,15 @@
         var lat = Number(q.lat), lng = Number(q.lng);
         if (isFinite(lat) && isFinite(lng)) out.push({ lat: lat, lng: lng });
       });
+      if (out.length > 2) { /* v10.24 no shake: drop jitter points */
+        var sm = [out[0]];
+        for (var si = 1; si < out.length - 1; si++) {
+          var dy = (out[si].lat - sm[sm.length-1].lat) * 111320;
+          var dx = (out[si].lng - sm[sm.length-1].lng) * 111320 * Math.cos(out[si].lat * Math.PI / 180);
+          if (Math.hypot(dx, dy) >= 8) sm.push(out[si]);
+        }
+        sm.push(out[out.length - 1]); out = sm;
+      }
       if (out.length > 500) {
         var step = Math.ceil(out.length / 500), slim = [];
         for (var i = 0; i < out.length; i += step) slim.push(out[i]);
@@ -741,13 +750,13 @@
            green jam lines on the same road. */
         var casingOpts = { path: pts, map: gmap, clickable: false,
           zIndex: 899, strokeColor: '#ffffff',
-          strokeWeight: opts.fallback ? 9 : 11, strokeOpacity: 0.95 };
+          strokeWeight: 5, strokeOpacity: 0.55 }; /* v10.24 thin, jam visible both sides */
         if (!casing) casing = new maps.Polyline(casingOpts);
         else casing.setOptions(casingOpts);
         casing.setMap(gmap);
         var lineOpts = {
           path: pts, map: gmap, clickable: false, zIndex: 900,
-          strokeColor: color, strokeWeight: opts.fallback ? 6 : 7,
+          strokeColor: color, strokeWeight: 3, /* v10.24 thinner than jam line, sits on road */
           strokeOpacity: opts.fallback ? 0.9 : 1
         };
         if (!line) line = new maps.Polyline(lineOpts);
@@ -1130,17 +1139,15 @@
     function centerOnDot(zoomStreet) {
       if (!visible || !googleState) return;
       var view = liveView(map, opts);
-      camCur = navAnchor(googleState.map, overlay, view, view.heading);
       if (follower) follower.snap(view, view.heading);
       try {
-        googleState.map.setCenter(camCur); /* v9.1 van lower-third, nose up */
         if (zoomStreet) {
-          /* Open / ◎ recenter: street zoom 16. Guard so this
-             programmatic zoom is not read as a hand zoom. */
           zoomGuardUntil = Date.now() + 800; userZoomed = false;
-          googleState.map.setZoom(TRAFFIC_ZOOM);
+          googleState.map.setZoom(LIVE_ZOOM); /* v10.24 dot: 200-300m on van */
           if (googleState.traffic) googleState.traffic.setMap(googleState.map);
         }
+        camCur = navAnchor(googleState.map, overlay, view, view.heading);
+        googleState.map.setCenter(camCur); /* van lower-third at final zoom */
         if (typeof googleState.map.setHeading === 'function') {
           googleState.map.setHeading(view.heading);
         }
@@ -1454,15 +1461,15 @@
       var zoomGuard2Until = 0; var userZoomed2 = false; zoomFn2=function(d){ userZoomed2=true; manualDrag2(); state.map.setZoom(Math.max(3,Math.min(20,(state.map.getZoom()||16)+d))); }; /* v9.2 */
       function centerOnDot2(heading, zoomStreet) {
         if (heading != null && isFinite(Number(heading))) lastHeading2 = normalizeHeading(heading);
-        camCur2 = navAnchor(state.map, container, lastPos, lastHeading2);
         follower2.snap(lastPos, heading);
         try {
-          state.map.setCenter(camCur2); /* v9.1 van lower-third, nose up */
           if (zoomStreet) {
             zoomGuard2Until = Date.now() + 800; userZoomed2 = false;
-            state.map.setZoom(TRAFFIC_ZOOM);
+            state.map.setZoom(LIVE_ZOOM); /* v10.24 dot: 200-300m on van */
             if (state.traffic) state.traffic.setMap(state.map);
           }
+          camCur2 = navAnchor(state.map, container, lastPos, lastHeading2);
+          state.map.setCenter(camCur2); /* van lower-third at final zoom */
           if (heading != null && typeof state.map.setHeading === 'function') {
             state.map.setHeading(normalizeHeading(heading));
           }
