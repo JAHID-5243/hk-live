@@ -57,6 +57,7 @@
       '.hk-van-photo{position:absolute;left:58px;top:2px;z-index:3;width:21px;height:21px;border-radius:50%;object-fit:cover;border:1.5px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.45);background:#dfeae8}',
       '.hk-van-plate{position:absolute;left:50%;bottom:-2px;transform:translateX(-50%);width:max-content;max-width:118px;white-space:normal;word-break:break-word;text-align:center;background:#fff;color:#111;border:1.5px solid #333;border-radius:3px;padding:1px 5px;font-size:8px;font-weight:900;letter-spacing:.3px;line-height:1.25;box-shadow:0 1px 4px rgba(0,0,0,.45)}',
       '.hk-van-name{position:absolute;left:50%;top:-14px;transform:translateX(-50%);width:max-content;max-width:130px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:#173a35;color:#fff;border-radius:999px;padding:1px 7px;font-size:10px;font-weight:900;line-height:1.4;box-shadow:0 1px 4px rgba(0,0,0,.45)}',
+      '.hk-jam-pill{position:absolute;left:12px;top:54px;z-index:50;display:none;pointer-events:none;background:rgba(127,29,29,.92);color:#fff;border-radius:999px;padding:6px 13px;font:800 15px system-ui,sans-serif;box-shadow:0 2px 10px rgba(0,0,0,.35)}',
       '.hk-speed-pill{position:absolute;left:12px;bottom:12px;z-index:50;pointer-events:none;background:rgba(10,40,35,.88);color:#fff;border-radius:999px;padding:6px 13px;font:800 15px system-ui,sans-serif;box-shadow:0 2px 10px rgba(0,0,0,.35)}',
       '.hk-gsearch{position:absolute;top:8px;left:8px;right:64px;z-index:50;display:flex;gap:6px}',
       '.hk-gsearch input{flex:1;min-width:0;height:38px;border:none;border-radius:999px;padding:0 14px;font-size:15px;box-shadow:0 2px 10px rgba(0,0,0,.35);outline:none}',
@@ -584,6 +585,76 @@
     return best;
   }
 
+  /* v10.36 Jahid: jam area shows red but not HOW MANY minutes.
+     TrafficLayer has no duration data. Ask Google Directions
+     with live traffic (duration_in_traffic vs normal duration
+     = jam delay minutes) for van -> next stop, throttled hard
+     (2 min / dest change / 500m move) for data+billing. If
+     Directions is unavailable (API not enabled), fall back to
+     free OSRM total minutes, labelled approx - never fake jam. */
+  function hkFmtMin(sec) {
+    var m = Math.max(1, Math.round(sec / 60));
+    return m >= 60 ? Math.floor(m / 60) + 'h ' + (m % 60) + ' min' : m + ' min';
+  }
+  function makeJamTime(parent) {
+    var el = document.createElement('div');
+    el.className = 'hk-jam-pill'; parent.appendChild(el);
+    var lastAt = 0, lastDest = null, lastOrigin = null, busy = false, deniedUntil = 0;
+    function show(t) { el.textContent = t; el.style.display = 'block'; }
+    function osrmTotal(origin, dest) {
+      var url = 'https://router.project-osrm.org/route/v1/driving/' +
+        origin.lng + ',' + origin.lat + ';' + dest.lng + ',' + dest.lat +
+        '?overview=false&steps=false';
+      hkFetchJson(url, null, 6000).then(function (j) {
+        busy = false;
+        var d = j && j.routes && j.routes[0] && j.routes[0].duration;
+        if (d > 0) show('\uD83D\uDEA6 ~' + hkFmtMin(d) + ' to go');
+      }).catch(function () { busy = false; });
+    }
+    return {
+      hide: function () { el.style.display = 'none'; },
+      update: function (maps, origin, dest) {
+        if (!origin || !dest || !isFinite(origin.lat) || !isFinite(dest.lat)) {
+          el.style.display = 'none'; return;
+        }
+        var now = Date.now();
+        var destMoved = !lastDest || hkDistToRouteM(dest, [lastDest]) > 200;
+        var originMoved = !lastOrigin || hkDistToRouteM(origin, [lastOrigin]) > 500;
+        if (busy || (!destMoved && !originMoved && now - lastAt < 120000)) return;
+        if (!destMoved && now - lastAt < 30000) return; /* hard floor */
+        busy = true; lastAt = now;
+        lastDest = { lat: dest.lat, lng: dest.lng };
+        lastOrigin = { lat: origin.lat, lng: origin.lng };
+        if (maps && maps.DirectionsService && now >= deniedUntil) {
+          try {
+            new maps.DirectionsService().route({
+              origin: origin, destination: dest,
+              travelMode: (maps.TravelMode && maps.TravelMode.DRIVING) || 'DRIVING',
+              drivingOptions: { departureTime: new Date(),
+                trafficModel: (maps.TrafficModel && maps.TrafficModel.BEST_GUESS) || 'bestguess' }
+            }, function (res, status) {
+              var leg = res && res.routes && res.routes[0] && res.routes[0].legs && res.routes[0].legs[0];
+              if (status === 'OK' && leg && leg.duration_in_traffic) {
+                busy = false;
+                var total = leg.duration_in_traffic.value;
+                var normal = leg.duration ? leg.duration.value : total;
+                var delay = Math.round((total - normal) / 60);
+                show(delay >= 2
+                  ? '\uD83D\uDEA6 Jam +' + delay + ' min \u00B7 total ' + hkFmtMin(total)
+                  : '\uD83D\uDEA6 No jam \u00B7 ' + hkFmtMin(total));
+              } else {
+                deniedUntil = Date.now() + 600000; /* API off: don't hammer */
+                osrmTotal(origin, dest);
+              }
+            });
+            return;
+          } catch (e) { deniedUntil = now + 600000; }
+        }
+        osrmTotal(origin, dest);
+      }
+    };
+  }
+
   /* v7.7 Google Maps link pasted into search: coordinates and
      plus codes open right here (ring + name, tap map for pin);
      short links (maps.app.goo.gl) go to the HK app parent,
@@ -849,21 +920,21 @@
          trimmed suffix of the drawn line (same road ahead) and
          stops unchanged, keep the drawn line, move only head. */
       var stopsSig = JSON.stringify([stops || [], !!opts.fallback, opts.color || '']);
+      /* v10.36 line shake: clean() resamples points from a
+         shifting start every 700ms tick, so the strict 2m
+         suffix match failed and the WHOLE polyline redrew
+         (setOptions) every tick = blue line shaking. Same
+         road ahead (sampled points near drawn line, same
+         end) = keep drawn line, move only the head. */
       if (line && lastPts && pts.length > 1 && stopsSig === lastStopsSig) {
-        var _off = -1;
-        for (var _oi = 0; _oi < Math.min(80, lastPts.length); _oi++) {
-          var _oy = (pts[0].lat - lastPts[_oi].lat) * 111320;
-          var _ox = (pts[0].lng - lastPts[_oi].lng) * 111320 * Math.cos(pts[0].lat * Math.PI / 180);
-          if (Math.hypot(_ox, _oy) < 2) { _off = _oi; break; }
-        }
-        if (_off >= 0 && lastPts.length - _off >= pts.length - 1) {
-          var _same = true, _chk = Math.min(pts.length, lastPts.length - _off);
-          for (var _ci = 1; _ci < _chk; _ci++) {
-            var _cy = (pts[_ci].lat - lastPts[_off + _ci].lat) * 111320;
-            var _cx = (pts[_ci].lng - lastPts[_off + _ci].lng) * 111320 * Math.cos(pts[_ci].lat * Math.PI / 180);
-            if (Math.hypot(_cx, _cy) > 2) { _same = false; break; }
+        var _endD = hkDistToRouteM(pts[pts.length - 1], [lastPts[lastPts.length - 1]]);
+        if (_endD < 30) {
+          var _same = true, _step = Math.max(1, Math.floor(pts.length / 12));
+          for (var _ci = 0; _ci < pts.length; _ci += _step) {
+            if (hkDistToRouteM(pts[_ci], lastPts) > 18) { _same = false; break; }
           }
-          if (_same) { lastPts = pts; applyHead(); return; }
+          if (_same && hkDistToRouteM(pts[pts.length - 1], lastPts) > 18) _same = false;
+          if (_same) { applyHead(); return; } /* lastPts stays: drawn line untouched */
         }
       }
       var sig = JSON.stringify([pts, stops || [], !!opts.fallback, opts.color || '']);
@@ -907,9 +978,16 @@
           mk = new maps.Marker({ map: gmap, position: pos, clickable: false,
             zIndex: 950, icon: icon, label: label,
             title: q.name || ('Delivery ' + label.text) });
+          mk.__hkSig = pos.lat.toFixed(5) + ',' + pos.lng.toFixed(5) + '|' + label.text + '|' + icon.fillColor;
           stopMarkers[i] = mk;
         } else {
-          mk.setPosition(pos); mk.setIcon(icon); mk.setLabel(label); mk.setMap(gmap);
+          /* v10.36: rewriting marker every 700ms tick flickered
+             the line area; only touch it when it really changed */
+          var _msig = pos.lat.toFixed(5) + ',' + pos.lng.toFixed(5) + '|' + label.text + '|' + icon.fillColor;
+          if (mk.__hkSig !== _msig) {
+            mk.__hkSig = _msig;
+            mk.setPosition(pos); mk.setIcon(icon); mk.setLabel(label); mk.setMap(gmap);
+          }
         }
       });
       for (var j = list.length; j < stopMarkers.length; j++) {
@@ -1084,7 +1162,12 @@
     }
     return {
       update: function (distM) {
-        if (!isFollow()) { active = false; return; }
+        if (!isFollow()) { /* v10.36: timer kept setZoom-ing after
+             rotate/move, fighting hand zoom in/out */
+          active = false; base = null;
+          if (timer) { clearInterval(timer); timer = null; }
+          return;
+        }
         if (distM != null && isFinite(distM) && distM <= 350 && distM > 35 && !active) {
           base = gmap.getZoom() || 16; active = true;
           animateTo(Math.max(15.5, base - 1.5)); /* v10.27 turn view still ~500m ahead */
@@ -1191,22 +1274,30 @@
        pinch, so pointer-based rotate never accumulated. Touch
        angle delta -> onRotate. Single-finger tap/drag untouched:
        this listener only acts with exactly 2 touches. */
-    var tRotLast = null, tRotAcc = 0, tRotOn = false;
+    var tRotLast = null, tRotAcc = 0, tRotOn = false, tPinchLast = null;
     el.addEventListener('touchmove', function (e) {
-      if (!onRotate || !e.touches || e.touches.length !== 2) { tRotLast = null; return; }
+      if (!onRotate || !e.touches || e.touches.length !== 2) { tRotLast = null; tPinchLast = null; return; }
       var a = e.touches[0], b = e.touches[1];
       var ang = Math.atan2(b.clientY - a.clientY, b.clientX - a.clientX) * 180 / Math.PI;
+      /* v10.36 Jahid: after rotate/move, zoom in/out did not
+         work. setHeading on every touchmove cancels Google's
+         own pinch zoom; report finger-distance zoom delta so
+         the surface applies zoom itself in manual view. */
+      var dist = Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY);
+      var zDelta = (tPinchLast && dist > 0) ? Math.log(dist / tPinchLast) / Math.LN2 : 0;
+      tPinchLast = dist;
       if (tRotLast != null) {
         var d = ((ang - tRotLast + 540) % 360) - 180;
         tRotAcc += d;
-        if (tRotOn) onRotate(d);
-        else if (Math.abs(tRotAcc) > 2) { tRotOn = true; onRotate(tRotAcc); }
-      }
+        if (tRotOn) onRotate(d, zDelta, true);
+        else if (Math.abs(tRotAcc) > 2) { tRotOn = true; onRotate(tRotAcc, zDelta, true); }
+        else if (zDelta) onRotate(0, zDelta, false);
+      } else if (zDelta) onRotate(0, zDelta, false);
       tRotLast = ang;
     }, { capture: true, passive: true });
     ['touchend','touchcancel'].forEach(function (ev) {
       el.addEventListener(ev, function (e) {
-        if (!e.touches || e.touches.length < 2) { tRotLast = null; tRotAcc = 0; tRotOn = false; }
+        if (!e.touches || e.touches.length < 2) { tRotLast = null; tRotAcc = 0; tRotOn = false; tPinchLast = null; }
       }, { capture: true, passive: true });
     });
     if (typeof window !== 'undefined' && window.PointerEvent) return;
@@ -1324,6 +1415,7 @@
     var googleMovedByUser = false;
     var dot = null, dotTimer = null, speedPill = null, searchEl = null;
     var routeDrawer = null, pendingRoute = null, layersCtl = null;
+    var jamTime = fleetMode ? null : makeJamTime(container); /* v10.36 jam minutes */
     var searchHi = null, searchPlace = null; /* v7.6 ring only, no pin */
     /* v10.30 search route line (attach): parent empty-route
        updates must not erase it; a real delivery/nav route wins. */
@@ -1359,8 +1451,12 @@
     var zoutBtn=document.createElement('button'); zoutBtn.type='button'; zoutBtn.className='hk-traffic-zoom'; zoutBtn.textContent='−'; zoutBtn.title='Zoom out'; zoutBtn.setAttribute('aria-label','Zoom out');
     function zoomBtn(d){ if(!googleState) return; userZoomed=true; if(turnZoom) turnZoom.userZoom();
       var _z=(googleState.map.getZoom()||LIVE_ZOOM)+d;
-      googleState.map.setZoom(fleetMode?Math.max(3,Math.min(20,_z)):Math.max(FOLLOW_ZOOM_MIN,Math.min(FOLLOW_ZOOM_MAX,_z))); /* v10.27 hand zoom stays 300-500m ahead band */
-      if(fleetMode){ setFollow(false); return; } /* GM fleet manual stays */
+      /* v10.36 Jahid: after rotate/move away, +/- zoom did not
+         work: manual view was clamped to follow band 14.8-18
+         and yanked back to van/heading. Manual = zoom in
+         place, wide range, heading/centre untouched. */
+      if(fleetMode || !follow){ googleState.map.setZoom(Math.max(3,Math.min(20,_z))); if(fleetMode) setFollow(false); return; }
+      googleState.map.setZoom(Math.max(FOLLOW_ZOOM_MIN,Math.min(FOLLOW_ZOOM_MAX,_z))); /* v10.27 hand zoom stays 300-500m ahead band */
       /* v10.27 +/- zoom: follow STAYS, NO snap (snap shook/stopped van); follower re-anchors next frame, map keeps moving */
       zoomPauseUntil=0; if(!follow) setFollow(true); camCur=null;
       try{ var _fp=follower&&follower.current(); if(_fp) camMove(googleState.map, navAnchor(googleState.map, overlay, _fp, follower.heading()), follower.heading()); }catch(e){} /* v10.28 van stays lower-third at new zoom, map keeps moving */ }
@@ -1395,10 +1491,23 @@
       setFollow(true);
       centerOnDot(true);
     });
-    watchManual(overlay, gesture, function () { setFollow(false); }, null, function (d) {
-      if (!googleState) return; setFollow(false); /* hand rotate stays until dot */
-      try { googleState.map.setHeading(normalizeHeading((googleState.map.getHeading() || 0) - d)); } catch (e) {}
-    }); /* v10.29 */
+    watchManual(overlay, gesture, function () { setFollow(false); if (turnZoom) turnZoom.userZoom(); }, null, function (d, zDelta, rotating) {
+      if (!googleState) return;
+      if (turnZoom) turnZoom.userZoom(); /* v10.36 hand wins over turn zoom */
+      var wasManual = !follow;
+      if (rotating) setFollow(false); /* hand rotate stays until dot */
+      try {
+        var h = normalizeHeading((googleState.map.getHeading() || 0) - (d || 0));
+        /* manual pinch: apply zoom ourselves (native pinch is
+           cancelled by heading calls); follow pinch: native */
+        if ((wasManual || rotating) && zDelta) {
+          var z = Math.max(3, Math.min(20, (googleState.map.getZoom() || LIVE_ZOOM) + zDelta));
+          userZoomed = true;
+          if (googleState.map.moveCamera) googleState.map.moveCamera({ heading: h, zoom: z });
+          else { googleState.map.setHeading(h); googleState.map.setZoom(z); }
+        } else if (d) googleState.map.setHeading(h);
+      } catch (e) {}
+    }); /* v10.29/v10.36 */
     /* Camera moves ONLY here: explicit open / ◎ recenter, or
        follow-pan to the van. Zoom is never touched after open. */
     var zoomGuardUntil = 0; var userZoomed = false; /* v9.2 */
@@ -1445,6 +1554,16 @@
       if(!fleetMode) follower.fix(view, view.heading, view.speed); /* fleet: camera never yanked */
       /* v10.33 raw GPS head overwrote smoothed head = line shake; follower frame owns head */
       if(turnZoom && !fleetMode) turnZoom.update(opts.getTurnDist ? opts.getTurnDist() : (pendingRoute && pendingRoute.opts ? pendingRoute.opts.turnDistM : null));
+      if (jamTime) { /* v10.36 jam minutes to next stop */
+        var _jd = searchRouteDest || null;
+        if (!_jd && pendingRoute && pendingRoute.stops) {
+          for (var _ji = 0; _ji < pendingRoute.stops.length; _ji++)
+            if (!pendingRoute.stops[_ji].done) { _jd = pendingRoute.stops[_ji]; break; }
+        }
+        if (!_jd && pendingRoute && pendingRoute.route && pendingRoute.route.length > 1)
+          _jd = pendingRoute.route[pendingRoute.route.length - 1];
+        jamTime.update(googleMapsRef, view, _jd);
+      }
       if (dot) {
         if (!follow) { dot.setPosition({ lat: view.lat, lng: view.lng }); dot.setHeading(view.heading); }
         dot.setVan(view.van || vanFromDom());
@@ -1504,6 +1623,7 @@
       if (speedPill) speedPill.el.style.display = on ? '' : 'none';
       if (layersCtl) layersCtl.setVisible(on);
       if (searchEl) searchEl.style.display = on ? '' : 'none';
+      if (jamTime && !on) jamTime.hide(); /* v10.36 */
       gesture.touching = false; /* no stuck touch across open/close */
       if (follower) follower.setActive(on);
       if (googleState && googleState.traffic) { try { googleState.traffic.setMap(on && googleState.trafficOn ? googleState.map : null); } catch(e){} } /* v10.4 data: no traffic refresh while hidden */
@@ -1696,6 +1816,7 @@
       follower2.setActive(true);
       follower2.snap(lastPos, view && view.heading);
       var speedPill2 = makeSpeedPill(container.parentNode);
+      var jamTime2 = makeJamTime(container.parentNode); /* v10.36 jam minutes */
       var searchHi2 = makeSearchHighlight(maps, state.map);
       var searchPlace2 = null; /* v7.6 ring only until he taps the map */
       /* v10.30 search route line (driver jam): parent sends an
@@ -1763,6 +1884,9 @@
         recenter2.classList.add('hk-show'); /* Back to live appears */
       }
       var zoomGuard2Until = 0; var userZoomed2 = false; zoomFn2=function(d){ userZoomed2=true; turnZoom2.userZoom();
+        /* v10.36 after rotate/move: zoom in place, wide range;
+           follow band clamp made +/- do nothing when inspecting */
+        if(!follow2 || manualPan2){ state.map.setZoom(Math.max(3,Math.min(20,(state.map.getZoom()||LIVE_ZOOM)+d))); return; }
         state.map.setZoom(Math.max(FOLLOW_ZOOM_MIN,Math.min(FOLLOW_ZOOM_MAX,(state.map.getZoom()||LIVE_ZOOM)+d))); /* v10.27 300-500m ahead band */
         if(follow2 && !manualPan2){ camCur2=null;
           try{ var _fp2=follower2.current(); if(_fp2) camMove(state.map, navAnchor(state.map, container, _fp2, follower2.heading()), follower2.heading()); }catch(e){}
@@ -1880,10 +2004,20 @@
               if (ll) showPin(ll.lat(), ll.lng());
             } catch (e) {}
           }, 350);
-        }, function (d) {
-          manualDrag2(); /* hand rotate stays until dot */
-          try { state.map.setHeading(normalizeHeading((state.map.getHeading() || 0) - d)); } catch (e) {}
-        }); /* v10.29 two-finger rotate */
+        }, function (d, zDelta, rotating) {
+          turnZoom2.userZoom(); /* v10.36 hand wins over turn zoom */
+          var wasManual2 = !follow2 || manualPan2;
+          if (rotating) manualDrag2(); /* hand rotate stays until dot */
+          try {
+            var h2 = normalizeHeading((state.map.getHeading() || 0) - (d || 0));
+            if ((wasManual2 || rotating) && zDelta) {
+              var z2 = Math.max(3, Math.min(20, (state.map.getZoom() || LIVE_ZOOM) + zDelta));
+              userZoomed2 = true;
+              if (state.map.moveCamera) state.map.moveCamera({ heading: h2, zoom: z2 });
+              else { state.map.setHeading(h2); state.map.setZoom(z2); }
+            } else if (d) state.map.setHeading(h2);
+          } catch (e) {}
+        }); /* v10.29/v10.36 two-finger rotate + manual pinch zoom */
       maps.event.addListener(state.map, 'click', function (e) {
         if (!e || !e.latLng) return;
         if (!gesture2.lastTapAt || Date.now() - gesture2.lastTapAt > 700) return;
@@ -1909,6 +2043,13 @@
         /* Delivery route line + numbered stops, updated live with
            every GPS message from the parent. */
         if (data.route || data.stops) {
+          { /* v10.36 jam minutes to next stop */
+            var _jd2 = searchRouteDest2 || null;
+            if (!_jd2 && data.stops) for (var _j2 = 0; _j2 < data.stops.length; _j2++)
+              if (!data.stops[_j2].done) { _jd2 = data.stops[_j2]; break; }
+            if (!_jd2 && data.route && data.route.length > 1) _jd2 = data.route[data.route.length - 1];
+            jamTime2.update(maps, lastPos, _jd2);
+          }
           if (data.route && data.route.length > 1) {
             /* real delivery/nav route replaces the search line */
             searchRouteDest2 = null; searchRoutePts2 = null; searchRouteSeq2++;
