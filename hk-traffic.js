@@ -946,6 +946,23 @@
         }
         sm.push(out[out.length - 1]); out = sm;
       }
+      if (out.length >= 3 && out.length <= 1200) { /* v10.41 smooth, not crooked: Chaikin corner-cut, capped 12m, stays on Google road line */
+        for (var _it = 0; _it < 2; _it++) {
+          var _sm = [out[0]];
+          for (var _i = 0; _i + 1 < out.length; _i++) {
+            var _a = out[_i], _b = out[_i + 1];
+            var _dy = (_b.lat - _a.lat) * 111320;
+            var _dx = (_b.lng - _a.lng) * 111320 * Math.cos(_a.lat * Math.PI / 180);
+            var _seg = Math.hypot(_dx, _dy);
+            if (_seg < 8) { _sm.push(_b); continue; }
+            var _f = Math.min(0.25, 12 / _seg);
+            _sm.push({ lat: _a.lat + (_b.lat - _a.lat) * _f, lng: _a.lng + (_b.lng - _a.lng) * _f });
+            _sm.push({ lat: _b.lat - (_b.lat - _a.lat) * _f, lng: _b.lng - (_b.lng - _a.lng) * _f });
+          }
+          _sm.push(out[out.length - 1]);
+          out = _sm;
+        }
+      }
       if (out.length > 4000) { /* v10.40 full geometry, decimation cut corners = crooked */
         var step = Math.ceil(out.length / 4000), slim = [];
         for (var i = 0; i < out.length; i += step) slim.push(out[i]);
