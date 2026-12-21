@@ -750,13 +750,13 @@
            green jam lines on the same road. */
         var casingOpts = { path: pts, map: gmap, clickable: false,
           zIndex: 899, strokeColor: '#ffffff',
-          strokeWeight: 5, strokeOpacity: 0.55 }; /* v10.24 thin, jam visible both sides */
+          strokeWeight: 8, strokeOpacity: 0.55 }; /* v10.25 casing for slightly thicker blue */
         if (!casing) casing = new maps.Polyline(casingOpts);
         else casing.setOptions(casingOpts);
         casing.setMap(gmap);
         var lineOpts = {
           path: pts, map: gmap, clickable: false, zIndex: 900,
-          strokeColor: color, strokeWeight: 3, /* v10.24 thinner than jam line, sits on road */
+          strokeColor: color, strokeWeight: 5, /* v10.25 slightly thicker blue, still on road */
           strokeOpacity: opts.fallback ? 0.9 : 1
         };
         if (!line) line = new maps.Polyline(lineOpts);
@@ -817,17 +817,17 @@
       raf = null;
       if (!active || !cur || !target) { lastT = 0; return; }
       var now = (typeof t === 'number') ? t : Date.now();
-      if (lastT && now - lastT < 33) { raf = requestAnimationFrame(step); return; } /* v9.8 heat: ~30fps, not 60 */
+      /* v10.25 full frame rate: 30fps cap made van/camera shake */
       var dt = lastT ? Math.min(100, Math.max(1, now - lastT)) : 16.7; lastT = now;
       var ageRaw = Math.max((Date.now() - lastFixT) / 1000, 0);
       var age = 2.4 * (1 - Math.exp(-Math.min(ageRaw, 6) / 2.4)); /* v10.22 longer decaying prediction: GPS gap never freezes/loses van */
       var pred = { lat: target.lat + vel.lat * age, lng: target.lng + vel.lng * age };
       if (distM(cur, pred) > 500) { cur = pred; } /* teleport / big jump: snap, no long swoop */
-      var k = 1 - Math.exp(-dt / 260); /* v10.22 tighter glide, van glued to predicted path */
+      var k = 1 - Math.exp(-dt / 480); /* v10.25 softer glide: no shake/stop-start */
       cur.lat += (pred.lat - cur.lat) * k;
       cur.lng += (pred.lng - cur.lng) * k;
       var dh = ((targetH - curH + 540) % 360) - 180;
-      curH = normalizeHeading(curH + dh * (1 - Math.exp(-dt / 450))); /* v10.5 heading no shake */
+      curH = normalizeHeading(curH + dh * (1 - Math.exp(-dt / 700))); /* v10.25 heading smoother */ /* v10.5 heading no shake */
       onFrame({ lat: cur.lat, lng: cur.lng }, curH);
       if (ageRaw < 10 || distM(cur, pred) > 0.3 || Math.abs(dh) > 0.5) raf = requestAnimationFrame(step); /* v10.22 keep rolling through GPS gaps */
       else lastT = 0;
@@ -842,8 +842,8 @@
           if (dt > 0.2 && dt < 5) {
             var v = { lat: (p.lat - target.lat) / dt, lng: (p.lng - target.lng) / dt };
             var sp = distM(p, target) / dt; /* m/s */
-            if (sp < 1.5) { vel.lat *= 0.4; vel.lng *= 0.4; } /* standing: no jitter wander */
-            else if (sp < 45) { var w = Math.max(0.25, Math.min(0.7, dt / (dt + 0.8))); vel.lat = vel.lat * (1 - w) + v.lat * w; vel.lng = vel.lng * (1 - w) + v.lng * w; } /* v10.5 time-weighted velocity */
+            if (sp < 1.5 || distM(p, target) < 3) { vel.lat *= 0.4; vel.lng *= 0.4; } /* v10.25 jitter deadband */ /* standing: no jitter wander */
+            else if (sp < 45) { var w = Math.max(0.15, Math.min(0.4, dt / (dt + 1.6))); /* v10.25 gentler velocity */ vel.lat = vel.lat * (1 - w) + v.lat * w; vel.lng = vel.lng * (1 - w) + v.lng * w; } /* v10.5 time-weighted velocity */
             else { vel = { lat: 0, lng: 0 }; }
           }
         }
