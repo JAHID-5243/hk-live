@@ -551,6 +551,38 @@
     };
   }
 
+  /* v10.30 Jahid: searched a location on the Jam map and NO
+     line came. Search only drew a ring (v7.6); the blue route
+     line van -> searched place now draws at once, like Google.
+     OSRM road geometry (same free router as the base map);
+     straight fallback line if OSRM fails, never no line. */
+  function hkSearchRouteLine(from, to) {
+    if (!from || !to || !isFinite(from.lat) || !isFinite(from.lng) ||
+        !isFinite(to.lat) || !isFinite(to.lng)) return Promise.resolve(null);
+    var url = 'https://router.project-osrm.org/route/v1/driving/' +
+      from.lng + ',' + from.lat + ';' + to.lng + ',' + to.lat +
+      '?overview=full&geometries=geojson&steps=false';
+    return hkFetchJson(url, null, 6000).then(function (j) {
+      var c = j && j.routes && j.routes[0] && j.routes[0].geometry &&
+        j.routes[0].geometry.coordinates;
+      if (!c || c.length < 2) return null;
+      return c.map(function (q) { return { lat: q[1], lng: q[0] }; });
+    }).catch(function () { return null; }).then(function (pts) {
+      return (pts && pts.length > 1)
+        ? { pts: pts, fallback: false }
+        : { pts: [{ lat: from.lat, lng: from.lng }, { lat: to.lat, lng: to.lng }], fallback: true };
+    });
+  }
+  function hkDistToRouteM(p, pts) {
+    var best = Infinity;
+    (pts || []).forEach(function (q) {
+      var dy = (p.lat - q.lat) * 111320;
+      var dx = (p.lng - q.lng) * 111320 * Math.cos(q.lat * Math.PI / 180);
+      var d = Math.hypot(dx, dy); if (d < best) best = d;
+    });
+    return best;
+  }
+
   /* v7.7 Google Maps link pasted into search: coordinates and
      plus codes open right here (ring + name, tap map for pin);
      short links (maps.app.goo.gl) go to the HK app parent,
@@ -1203,6 +1235,23 @@
     var dot = null, dotTimer = null, speedPill = null, searchEl = null;
     var routeDrawer = null, pendingRoute = null, layersCtl = null;
     var searchHi = null, searchPlace = null; /* v7.6 ring only, no pin */
+    /* v10.30 search route line (attach): parent empty-route
+       updates must not erase it; a real delivery/nav route wins. */
+    var searchRouteDest = null, searchRoutePts = null;
+    var searchRouteSeq = 0, searchRouteAt = 0;
+    function drawSearchRoute() {
+      if (!searchRouteDest || fleetMode || !routeDrawer) return;
+      var dest = searchRouteDest, seq = ++searchRouteSeq;
+      searchRouteAt = Date.now();
+      var view = liveView(map, opts);
+      hkSearchRouteLine(view, dest).then(function (r) {
+        if (seq !== searchRouteSeq || searchRouteDest !== dest || !r || !routeDrawer) return;
+        searchRoutePts = r.pts;
+        routeDrawer.update([liveView(map, opts)].concat(r.pts),
+          [{ lat: dest.lat, lng: dest.lng, n: 1, name: dest.name || '', done: false }],
+          { fallback: r.fallback });
+      });
+    }
     var recenterBtn = document.createElement('button');
     recenterBtn.type = 'button';
     recenterBtn.className = 'hk-traffic-recenter';
@@ -1406,6 +1455,11 @@
             try { googleState.map.setCenter({ lat: lat, lng: lng }); googleState.map.setZoom(17); } catch (e) {}
             if (searchHi) searchHi.show(lat, lng);
             if (name) showMessage(name);
+            /* v10.30 blue line van -> searched place at once */
+            if (!fleetMode) {
+              searchRouteDest = { lat: lat, lng: lng, name: name || '' };
+              searchRoutePts = null; drawSearchRoute();
+            }
           }, function(){ var c=googleState.map.getCenter(); return c?{lat:c.lat(),lng:c.lng()}:null; });
           hkSharedRegister(maps, googleState.map);
           routeDrawer = makeRouteDrawer(maps, googleState.map);
@@ -1452,6 +1506,16 @@
       isVisible: function () { return visible; },
       sync: function () { if(fleetMode){ setFollow(false); fitFleetJam(); } else { setFollow(true); centerOnDot(true); } },
       setRoute: function (route, stops, opts) {
+        /* v10.30: empty parent route must not erase the search
+           line; a real delivery/nav route replaces it. */
+        if (route && route.length > 1) {
+          searchRouteDest = null; searchRoutePts = null; searchRouteSeq++;
+        } else if (searchRouteDest) {
+          if (searchRoutePts && Date.now() - searchRouteAt > 4000 &&
+              hkDistToRouteM(liveView(map, opts), searchRoutePts) > 60)
+            drawSearchRoute(); /* other road: line follows fast */
+          return;
+        }
         pendingRoute = { route: route, stops: stops, opts: opts };
         if (routeDrawer) routeDrawer.update(route, stops, opts);
       }
@@ -1544,6 +1608,24 @@
       var speedPill2 = makeSpeedPill(container.parentNode);
       var searchHi2 = makeSearchHighlight(maps, state.map);
       var searchPlace2 = null; /* v7.6 ring only until he taps the map */
+      /* v10.30 search route line (driver jam): parent sends an
+         empty route every 700ms when no delivery/nav run - that
+         must not erase the search line. Real route wins. */
+      var searchRouteDest2 = null, searchRoutePts2 = null;
+      var searchRouteSeq2 = 0, searchRouteAt2 = 0;
+      function drawSearchRoute2() {
+        if (!searchRouteDest2 || !gotRealFix2) return;
+        var dest = searchRouteDest2, seq = ++searchRouteSeq2;
+        searchRouteAt2 = Date.now();
+        hkSearchRouteLine({ lat: lastPos.lat, lng: lastPos.lng }, dest)
+          .then(function (r) {
+            if (seq !== searchRouteSeq2 || searchRouteDest2 !== dest || !r) return;
+            searchRoutePts2 = r.pts;
+            routeDrawer2.update([{ lat: lastPos.lat, lng: lastPos.lng }].concat(r.pts),
+              [{ lat: dest.lat, lng: dest.lng, n: 1, name: dest.name || '', done: false }],
+              { fallback: r.fallback });
+          });
+      }
       makeSearch(container.parentNode, function (lat, lng, name) {
         /* v7.6 Jahid: search tap only SHOWS the place zoomed
            (ring + name). NO pin falls by itself — pin drops
@@ -1552,7 +1634,10 @@
         searchPlace2 = { lat: lat, lng: lng, name: name || '' };
         try { state.map.setCenter({ lat: lat, lng: lng }); state.map.setZoom(17); } catch (e) {}
         searchHi2.show(lat, lng);
-        message.textContent = (name ? name + ' — ' : '') + 'tap the map to drop a pin there.';
+        /* v10.30 blue line van -> searched place at once */
+        searchRouteDest2 = { lat: lat, lng: lng, name: name || '' };
+        searchRoutePts2 = null; drawSearchRoute2();
+        message.textContent = (name ? name + ' — ' : '') + 'blue line drawn. Tap the map to drop a pin there.';
         message.classList.add('hk-show');
         setTimeout(function () { message.classList.remove('hk-show'); }, 6000);
       }, function(){ return lastPos; });
@@ -1734,8 +1819,18 @@
         /* Delivery route line + numbered stops, updated live with
            every GPS message from the parent. */
         if (data.route || data.stops) {
-          routeDrawer2.update(data.route, data.stops,
-            { fallback: !!data.fallback });
+          if (data.route && data.route.length > 1) {
+            /* real delivery/nav route replaces the search line */
+            searchRouteDest2 = null; searchRoutePts2 = null; searchRouteSeq2++;
+            routeDrawer2.update(data.route, data.stops,
+              { fallback: !!data.fallback });
+          } else if (!searchRouteDest2) {
+            routeDrawer2.update(data.route, data.stops,
+              { fallback: !!data.fallback });
+          } else if (searchRoutePts2 && Date.now() - searchRouteAt2 > 4000 &&
+              hkDistToRouteM(lastPos, searchRoutePts2) > 60) {
+            drawSearchRoute2(); /* other road: line follows fast */
+          } /* else: keep search line, empty update must not erase it */
         }
         turnZoom2.update(data.turnDistM != null ? Number(data.turnDistM) : null); /* v10.26 */
         var lat = Number(data.lat), lng = Number(data.lng);
@@ -1750,6 +1845,7 @@
           if(!dot2Shown){ dot2Shown = true; dot2 = makeVan(maps, state.map, lastPos, data.heading); if(data.van) dot2.setVan(data.van); }
           follower2.fix(lastPos, data.heading, data.speedKmh); /* always track, even inspecting */
           routeDrawer2.setHead(lastPos);
+          if (searchRouteDest2 && !searchRoutePts2) drawSearchRoute2(); /* v10.30 */
           if (!follow2 && dot2) { dot2.setPosition(lastPos); dot2.setHeading(data.heading); }
           if ((firstReal2 || bigJump2) && !pinPos && !manualPan2) { /* v10.16 manual view never yanked */
             /* v10.6 first real fix / new country: street zoom on
