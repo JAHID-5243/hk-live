@@ -593,6 +593,29 @@
     return best;
   }
 
+  /* v10.43 van nose opposite route direction? Movement
+     vector vs route direction at nearest segment. Same-road
+     opposite driving keeps distance ~0, so distance-only
+     reroute never fired and line stayed behind him. */
+  function hkRouteOpposite(me, prev, pts) {
+    if (!me || !prev || !pts || pts.length < 2) return false;
+    var kx = 111320 * Math.cos(me.lat * Math.PI / 180);
+    var mvx = (me.lng - prev.lng) * kx, mvy = (me.lat - prev.lat) * 111320;
+    var ml = Math.hypot(mvx, mvy); if (ml < 8) return false;
+    var bd = Infinity, brx = 0, bry = 0;
+    for (var i = 0; i + 1 < pts.length; i++) {
+      var a = pts[i], b = pts[i + 1];
+      var ax = (a.lng - me.lng) * kx, ay = (a.lat - me.lat) * 111320;
+      var ex = (b.lng - a.lng) * kx, ey = (b.lat - a.lat) * 111320;
+      var l2 = ex * ex + ey * ey;
+      var tt = l2 ? Math.max(0, Math.min(1, -(ax * ex + ay * ey) / l2)) : 0;
+      var d = Math.hypot(ax + ex * tt, ay + ey * tt);
+      if (d < bd) { bd = d; brx = ex; bry = ey; }
+    }
+    var rl = Math.hypot(brx, bry);
+    return !!(rl && (mvx * brx + mvy * bry) / (ml * rl) < -0.35);
+  }
+
   /* v10.36 Jahid: jam area shows red but not HOW MANY minutes.
      TrafficLayer has no duration data. Ask Google Directions
      with live traffic (duration_in_traffic vs normal duration
@@ -1011,6 +1034,19 @@
             if (hkDistToRouteM(pts[_ci], lastPts) > 6) { _same = false; break; } /* v10.38 was 18m: old line kept beside green line */
           }
           if (_same && hkDistToRouteM(pts[pts.length - 1], lastPts) > 6) _same = false;
+          if (_same) { /* v10.43 reversed new line must not keep old behind line */
+            var _dir = function (q) {
+              for (var _di = 1; _di < q.length; _di++) {
+                var _dy2 = (q[_di].lat - q[0].lat) * 111320;
+                var _dx2 = (q[_di].lng - q[0].lng) * 111320 * Math.cos(q[0].lat * Math.PI / 180);
+                var _l3 = Math.hypot(_dx2, _dy2);
+                if (_l3 > 30) return [_dx2 / _l3, _dy2 / _l3];
+              }
+              return null;
+            };
+            var _dn = _dir(pts), _do = _dir(lastPts);
+            if (_dn && _do && (_dn[0] * _do[0] + _dn[1] * _do[1]) < 0.5) _same = false;
+          }
           if (_same) { applyHead(); return; } /* lastPts stays: drawn line untouched */
         }
       }
@@ -1503,7 +1539,7 @@
     var searchHi = null, searchPlace = null; /* v7.6 ring only, no pin */
     /* v10.30 search route line (attach): parent empty-route
        updates must not erase it; a real delivery/nav route wins. */
-    var searchRouteDest = null, searchRoutePts = null;
+    var searchRouteDest = null, searchRoutePts = null, searchPrevPos = null; /* v10.43 */
     var searchRouteSeq = 0, searchRouteAt = 0, searchRouteBusy = false;
     function drawSearchRoute() {
       if (!searchRouteDest || fleetMode || !routeDrawer) return;
@@ -1753,7 +1789,7 @@
             /* v10.30 blue line van -> searched place at once */
             if (!fleetMode) {
               searchRouteDest = { lat: lat, lng: lng, name: name || '' };
-              searchRoutePts = null; drawSearchRoute();
+              searchRoutePts = null; searchPrevPos = null; drawSearchRoute();
             }
           }, function(){ var c=googleState.map.getCenter(); return c?{lat:c.lat(),lng:c.lng()}:null; });
           hkSharedRegister(maps, googleState.map);
@@ -1806,9 +1842,22 @@
         if (route && route.length > 1) {
           searchRouteDest = null; searchRoutePts = null; searchRouteSeq++; searchRouteBusy = false;
         } else if (searchRouteDest) {
+          var _sv = liveView(map, opts);
+          if (hkDistToRouteM(_sv, [searchRouteDest]) <= 40) {
+            /* v10.43 reached searched place: line+pill gone, no leftover behind */
+            searchRouteDest = null; searchRoutePts = null; searchRouteSeq++; searchRouteBusy = false;
+            if (jamTime) jamTime.hide();
+            pendingRoute = { route: [], stops: [], opts: opts };
+            if (routeDrawer) routeDrawer.update([], [], opts);
+            return;
+          }
           if (searchRoutePts && !searchRouteBusy &&
-              hkDistToRouteM(liveView(map, opts), searchRoutePts) > 15) /* v10.40 first tick off road, no 800ms wait */
-            drawSearchRoute(); /* other road: line follows fast */
+              (hkDistToRouteM(_sv, searchRoutePts) > 15 || /* v10.40 first tick off road, no 800ms wait */
+               hkRouteOpposite(_sv, searchPrevPos, searchRoutePts))) { /* v10.43 nose opposite: redraw now */
+            if (routeDrawer) routeDrawer.update([], [], opts); /* old behind line gone this tick */
+            drawSearchRoute(); /* other road / nose direction: line follows fast */
+          }
+          searchPrevPos = { lat: _sv.lat, lng: _sv.lng };
           return;
         }
         pendingRoute = { route: route, stops: stops, opts: opts };
@@ -1907,7 +1956,7 @@
       /* v10.30 search route line (driver jam): parent sends an
          empty route every 700ms when no delivery/nav run - that
          must not erase the search line. Real route wins. */
-      var searchRouteDest2 = null, searchRoutePts2 = null;
+      var searchRouteDest2 = null, searchRoutePts2 = null, searchPrevPos2 = null; /* v10.43 */
       var searchRouteSeq2 = 0, searchRouteAt2 = 0, searchRouteBusy2 = false;
       function drawSearchRoute2() {
         if (!searchRouteDest2 || !gotRealFix2) return;
@@ -1933,7 +1982,7 @@
         searchHi2.show(lat, lng);
         /* v10.30 blue line van -> searched place at once */
         searchRouteDest2 = { lat: lat, lng: lng, name: name || '' };
-        searchRoutePts2 = null; drawSearchRoute2();
+        searchRoutePts2 = null; searchPrevPos2 = null; drawSearchRoute2();
         message.textContent = (name ? name + ' — ' : '') + 'blue line drawn. Tap the map to drop a pin there.';
         message.classList.add('hk-show');
         setTimeout(function () { message.classList.remove('hk-show'); }, 6000);
@@ -2144,10 +2193,22 @@
           } else if (!searchRouteDest2) {
             routeDrawer2.update(data.route, data.stops,
               { fallback: !!data.fallback });
-          } else if (searchRoutePts2 && !searchRouteBusy2 &&
-              hkDistToRouteM(lastPos, searchRoutePts2) > 15) { /* v10.40 first tick, no wait */
-            drawSearchRoute2(); /* other road: line follows fast */
-          } /* else: keep search line, empty update must not erase it */
+          } else {
+            var _cur2 = (data.real !== false && isFinite(Number(data.lat)) && isFinite(Number(data.lng)))
+              ? { lat: Number(data.lat), lng: Number(data.lng) } : lastPos;
+            if (hkDistToRouteM(_cur2, [searchRouteDest2]) <= 40) {
+              /* v10.43 reached searched place: line+pill gone, no leftover behind */
+              searchRouteDest2 = null; searchRoutePts2 = null; searchRouteSeq2++; searchRouteBusy2 = false;
+              if (jamTime2) jamTime2.hide();
+              routeDrawer2.update([], [], { fallback: false });
+            } else if (searchRoutePts2 && !searchRouteBusy2 &&
+                (hkDistToRouteM(_cur2, searchRoutePts2) > 15 || /* v10.40 first tick, no wait */
+                 hkRouteOpposite(_cur2, searchPrevPos2, searchRoutePts2))) { /* v10.43 nose opposite: redraw now */
+              routeDrawer2.update([], [], { fallback: false }); /* old behind line gone this tick */
+              drawSearchRoute2(); /* other road / nose direction: line follows fast */
+            } /* else: keep search line, empty update must not erase it */
+            searchPrevPos2 = { lat: _cur2.lat, lng: _cur2.lng };
+          }
         }
         turnZoom2.update(data.turnDistM != null ? Number(data.turnDistM) : null); /* v10.26 */
         var lat = Number(data.lat), lng = Number(data.lng);
