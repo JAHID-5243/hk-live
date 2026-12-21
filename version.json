@@ -1,6 +1,6 @@
 {
-  "versionCode": 111,
-  "versionName": "10.22",
-  "apkUrl": "https://github.com/JAHID-5243/hk_cosmetics/releases/download/v10.22/hk_cosmetics_v1.apk",
-  "notes": "HK v10.22 smooth van never disappears, blue solid line"
+  "versionCode": 112,
+  "versionName": "10.23",
+  "apkUrl": "https://github.com/JAHID-5243/hk_cosmetics/releases/download/v10.23/hk_cosmetics_v1.apk",
+  "notes": "HK v10.23 app never touches phone sound, voice direction speaks"
 }
