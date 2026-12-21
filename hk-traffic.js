@@ -172,7 +172,7 @@
     } catch (e) {}
     return v;
   }
-  var TRAFFIC_ZOOM = 17.2; var LIVE_ZOOM = 17.45; /* v10.34 live pin/dot tap: slightly more zoom; follow/open zoom unchanged 17.2 (~400m ahead) */ var FOLLOW_ZOOM_MIN = 14.8, FOLLOW_ZOOM_MAX = 18; /* v10.28 pinch zoom in/out must work, no clamp fight */ /* v10.7 data drastic: ~4x less Google tile area */ /* v10.4 data: jam lines still visible, ~4x less tile area */ /* street level: traffic lines visible */
+  var TRAFFIC_ZOOM = 17.2; var LIVE_ZOOM = 17.9; /* v10.40 live pin/dot tap: more zoom (Jahid: too far up); follow/open zoom unchanged 17.2 (~400m ahead) */ var FOLLOW_ZOOM_MIN = 14.8, FOLLOW_ZOOM_MAX = 18; /* v10.28 pinch zoom in/out must work, no clamp fight */ /* v10.7 data drastic: ~4x less Google tile area */ /* v10.4 data: jam lines still visible, ~4x less tile area */ /* street level: traffic lines visible */
 
   /* v9.1 Google Maps navigation style (Jahid video 2026-12-17
      19:39): van anchored in the LOWER third pointing UP, road
@@ -942,12 +942,12 @@
         for (var si = 1; si < out.length - 1; si++) {
           var dy = (out[si].lat - sm[sm.length-1].lat) * 111320;
           var dx = (out[si].lng - sm[sm.length-1].lng) * 111320 * Math.cos(out[si].lat * Math.PI / 180);
-          if (Math.hypot(dx, dy) >= 3) sm.push(out[si]); /* v10.38 8m chords cut corners = line beside green road line */
+          if (Math.hypot(dx, dy) >= 1.5) sm.push(out[si]); /* v10.40 keep road curve points: dropping = crooked line at zoom */
         }
         sm.push(out[out.length - 1]); out = sm;
       }
-      if (out.length > 900) { /* v10.38 keep road geometry, no corner cutting */
-        var step = Math.ceil(out.length / 900), slim = [];
+      if (out.length > 4000) { /* v10.40 full geometry, decimation cut corners = crooked */
+        var step = Math.ceil(out.length / 4000), slim = [];
         for (var i = 0; i < out.length; i += step) slim.push(out[i]);
         if (slim[slim.length - 1] !== out[out.length - 1]) slim.push(out[out.length - 1]);
         out = slim;
@@ -1012,14 +1012,14 @@
            red/yellow shows through the solid part and full-strength
            in the dash gaps, on top of the blue; blue route still
            clearly readable on clear roads. */
-        var casingOpts = { path: pts, map: gmap, clickable: false,
+        var casingOpts = { path: pts, map: gmap, clickable: false, geodesic: true, /* v10.40 smooth on Google road line */
           zIndex: 899, strokeColor: color,
           strokeWeight: 10, strokeOpacity: 0.30 }; /* v10.39 darker underlay, jam still shows through */
         if (!casing) casing = new maps.Polyline(casingOpts);
         else casing.setOptions(casingOpts);
         casing.setMap(gmap);
         var lineOpts = {
-          path: pts, map: gmap, clickable: false, zIndex: 900,
+          path: pts, map: gmap, clickable: false, zIndex: 900, geodesic: true, /* v10.40 smooth, no crooked/shake */
           strokeColor: color, strokeWeight: 6, /* v10.37 wider + translucent: jam colour on top */
           strokeOpacity: opts.fallback ? 0.55 : 0.78 /* v10.39 darker/clearer blue; red/yellow jam still shows through on top */
         };
@@ -1487,14 +1487,15 @@
     /* v10.30 search route line (attach): parent empty-route
        updates must not erase it; a real delivery/nav route wins. */
     var searchRouteDest = null, searchRoutePts = null;
-    var searchRouteSeq = 0, searchRouteAt = 0;
+    var searchRouteSeq = 0, searchRouteAt = 0, searchRouteBusy = false;
     function drawSearchRoute() {
       if (!searchRouteDest || fleetMode || !routeDrawer) return;
       var dest = searchRouteDest, seq = ++searchRouteSeq;
-      searchRouteAt = Date.now();
+      searchRouteAt = Date.now(); searchRouteBusy = true;
       var view = liveView(map, opts);
       hkSearchRouteLine(view, dest).then(function (r) {
         if (seq !== searchRouteSeq || searchRouteDest !== dest || !r || !routeDrawer) return;
+        searchRouteBusy = false;
         searchRoutePts = r.pts;
         routeDrawer.update([liveView(map, opts)].concat(r.pts),
           [{ lat: dest.lat, lng: dest.lng, n: 1, name: dest.name || '', done: false }],
@@ -1786,10 +1787,10 @@
         /* v10.30: empty parent route must not erase the search
            line; a real delivery/nav route replaces it. */
         if (route && route.length > 1) {
-          searchRouteDest = null; searchRoutePts = null; searchRouteSeq++;
+          searchRouteDest = null; searchRoutePts = null; searchRouteSeq++; searchRouteBusy = false;
         } else if (searchRouteDest) {
-          if (searchRoutePts && Date.now() - searchRouteAt > 800 &&
-              hkDistToRouteM(liveView(map, opts), searchRoutePts) > 25) /* v10.39 other road: line changes suddenly */
+          if (searchRoutePts && !searchRouteBusy &&
+              hkDistToRouteM(liveView(map, opts), searchRoutePts) > 15) /* v10.40 first tick off road, no 800ms wait */
             drawSearchRoute(); /* other road: line follows fast */
           return;
         }
@@ -1890,14 +1891,15 @@
          empty route every 700ms when no delivery/nav run - that
          must not erase the search line. Real route wins. */
       var searchRouteDest2 = null, searchRoutePts2 = null;
-      var searchRouteSeq2 = 0, searchRouteAt2 = 0;
+      var searchRouteSeq2 = 0, searchRouteAt2 = 0, searchRouteBusy2 = false;
       function drawSearchRoute2() {
         if (!searchRouteDest2 || !gotRealFix2) return;
         var dest = searchRouteDest2, seq = ++searchRouteSeq2;
-        searchRouteAt2 = Date.now();
+        searchRouteAt2 = Date.now(); searchRouteBusy2 = true;
         hkSearchRouteLine({ lat: lastPos.lat, lng: lastPos.lng }, dest)
           .then(function (r) {
             if (seq !== searchRouteSeq2 || searchRouteDest2 !== dest || !r) return;
+            searchRouteBusy2 = false;
             searchRoutePts2 = r.pts;
             routeDrawer2.update([{ lat: lastPos.lat, lng: lastPos.lng }].concat(r.pts),
               [{ lat: dest.lat, lng: dest.lng, n: 1, name: dest.name || '', done: false }],
@@ -2119,14 +2121,14 @@
           }
           if (data.route && data.route.length > 1) {
             /* real delivery/nav route replaces the search line */
-            searchRouteDest2 = null; searchRoutePts2 = null; searchRouteSeq2++;
+            searchRouteDest2 = null; searchRoutePts2 = null; searchRouteSeq2++; searchRouteBusy2 = false;
             routeDrawer2.update(data.route, data.stops,
               { fallback: !!data.fallback });
           } else if (!searchRouteDest2) {
             routeDrawer2.update(data.route, data.stops,
               { fallback: !!data.fallback });
-          } else if (searchRoutePts2 && Date.now() - searchRouteAt2 > 800 &&
-              hkDistToRouteM(lastPos, searchRoutePts2) > 25) { /* v10.39 other road: line changes suddenly */
+          } else if (searchRoutePts2 && !searchRouteBusy2 &&
+              hkDistToRouteM(lastPos, searchRoutePts2) > 15) { /* v10.40 first tick, no wait */
             drawSearchRoute2(); /* other road: line follows fast */
           } /* else: keep search line, empty update must not erase it */
         }
