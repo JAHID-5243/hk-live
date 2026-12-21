@@ -53,7 +53,7 @@
       '.hk-gvan{position:absolute;width:84px;height:84px;pointer-events:none;z-index:999;will-change:transform}',
       '.hk-gvan-rot{width:84px;height:84px;transform-origin:50% 50%}',
       '.hk-van-wrap{position:relative;width:84px;height:84px;line-height:1}',
-      '.hk-van-top{position:absolute;left:21px;top:4px;display:block;transform-origin:50% 50%;/* v10.5 JS heading already smoothed */filter:drop-shadow(0 3px 3px rgba(15,23,42,.35))}',
+      '.hk-van-top{position:absolute;left:18px;top:-2px; /* v10.38 van a bit bigger 48x87, centred in 84 wrap */display:block;transform-origin:50% 50%;/* v10.5 JS heading already smoothed */filter:drop-shadow(0 3px 3px rgba(15,23,42,.35))}',
       '.hk-van-photo{position:absolute;left:58px;top:2px;z-index:3;width:21px;height:21px;border-radius:50%;object-fit:cover;border:1.5px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.45);background:#dfeae8}',
       '.hk-van-plate{position:absolute;left:50%;bottom:-2px;transform:translateX(-50%);width:max-content;max-width:118px;white-space:normal;word-break:break-word;text-align:center;background:#fff;color:#111;border:1.5px solid #333;border-radius:3px;padding:1px 5px;font-size:8px;font-weight:900;letter-spacing:.3px;line-height:1.25;box-shadow:0 1px 4px rgba(0,0,0,.45)}',
       '.hk-van-name{position:absolute;left:50%;top:-14px;transform:translateX(-50%);width:max-content;max-width:130px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:#173a35;color:#fff;border-radius:999px;padding:1px 7px;font-size:10px;font-weight:900;line-height:1.4;box-shadow:0 1px 4px rgba(0,0,0,.45)}',
@@ -265,7 +265,7 @@
   /* HK van marker v7.8: top-down van (nose up), photo badge,
      plate number only. One marker only, smooth glide; nose
      rotates heading-mapHeading, along the road like Google. */
-  var FALLBACK_VAN = '<svg class="hk-van-top" width="42" height="76" viewBox="0 0 42 76" aria-hidden="true"><ellipse cx="21" cy="40" rx="17" ry="34" fill="rgba(15,23,42,.28)"/><rect x="1" y="13" width="6" height="13" rx="2" fill="#1f2937"/><rect x="35" y="13" width="6" height="13" rx="2" fill="#1f2937"/><rect x="1" y="51" width="6" height="13" rx="2" fill="#1f2937"/><rect x="35" y="51" width="6" height="13" rx="2" fill="#1f2937"/><rect x="5" y="3" width="32" height="70" rx="9" fill="#ffffff" stroke="#173a35" stroke-width="2"/><path d="M9 18 Q21 8 33 18 L32 27 L10 27 Z" fill="#263746"/><rect x="8" y="29" width="4" height="18" rx="2" fill="#9fc3cf"/><rect x="30" y="29" width="4" height="18" rx="2" fill="#9fc3cf"/><rect x="10" y="62" width="22" height="6" rx="2" fill="#9fc3cf"/><circle cx="11" cy="7" r="2.4" fill="#ffe58a"/><circle cx="31" cy="7" r="2.4" fill="#ffe58a"/><rect x="8" y="50" width="26" height="4" fill="#0b5fa5"/><text x="21" y="45" font-size="12" font-weight="900" fill="#0b5fa5" text-anchor="middle">HK</text></svg>';
+  var FALLBACK_VAN = '<svg class="hk-van-top" width="48" height="87" viewBox="0 0 42 76" aria-hidden="true"><ellipse cx="21" cy="40" rx="17" ry="34" fill="rgba(15,23,42,.28)"/><rect x="1" y="13" width="6" height="13" rx="2" fill="#1f2937"/><rect x="35" y="13" width="6" height="13" rx="2" fill="#1f2937"/><rect x="1" y="51" width="6" height="13" rx="2" fill="#1f2937"/><rect x="35" y="51" width="6" height="13" rx="2" fill="#1f2937"/><rect x="5" y="3" width="32" height="70" rx="9" fill="#ffffff" stroke="#173a35" stroke-width="2"/><path d="M9 18 Q21 8 33 18 L32 27 L10 27 Z" fill="#263746"/><rect x="8" y="29" width="4" height="18" rx="2" fill="#9fc3cf"/><rect x="30" y="29" width="4" height="18" rx="2" fill="#9fc3cf"/><rect x="10" y="62" width="22" height="6" rx="2" fill="#9fc3cf"/><circle cx="11" cy="7" r="2.4" fill="#ffe58a"/><circle cx="31" cy="7" r="2.4" fill="#ffe58a"/><rect x="8" y="50" width="26" height="4" fill="#0b5fa5"/><text x="21" y="45" font-size="12" font-weight="900" fill="#0b5fa5" text-anchor="middle">HK</text></svg>';
   function escA(v){return String(v==null?'':v).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');}
   function safeImgSrc(v){v=String(v||'');return /^(data:image\/|https:\/\/)/.test(v)?v:'';}
   function vanHtml(van){
@@ -835,18 +835,59 @@
     var headPos = null, headIn = false, headAt = 0;
     /* v10.26 line head = smoothed van pos, updated every frame:
        line never torn/behind/side of the van. */
+    /* v10.38 Jahid: blue line ran BESIDE/above the green traffic
+       line, stuck behind at turns, shook. Cause: line head was
+       the raw smoothed GPS pos (lateral GPS offset = spur beside
+       the road, shaking with noise) and passed corner points
+       stayed in the path. Fix: project head ONTO the route
+       polyline (the road itself, same line green traffic sits
+       on) and drop path points behind the projection. Search
+       only first ~400m of route so a parallel return road later
+       in the route can never steal the head. */
+    function projectOnRoute(pts, pos) {
+      var best = null, cum = 0, kx = 111320 * Math.cos(pos.lat * Math.PI / 180);
+      for (var i = 0; i + 1 < pts.length && cum < 1500; i++) {
+        var a = pts[i], b = pts[i + 1];
+        var ax = (a.lng - pos.lng) * kx, ay = (a.lat - pos.lat) * 111320;
+        var bx = (b.lng - pos.lng) * kx, by = (b.lat - pos.lat) * 111320;
+        var ex = bx - ax, ey = by - ay, len2 = ex * ex + ey * ey;
+        var segLen = Math.sqrt(len2);
+        var tt = len2 ? Math.max(0, Math.min(1, -(ax * ex + ay * ey) / len2)) : 0;
+        var px = ax + ex * tt, py = ay + ey * tt, d = Math.hypot(px, py);
+        /* score penalises progress along route: parallel return
+           road later in route cannot steal head from outbound */
+        var score = d + (cum + segLen * tt) * 0.05;
+        cum += segLen;
+        if (!best || score < best.score) best = { d: d, score: score, seg: i, t: tt,
+          pt: { lat: a.lat + (b.lat - a.lat) * tt, lng: a.lng + (b.lng - a.lng) * tt } };
+      }
+      return best;
+    }
     function applyHead() {
       if (!headPos || (!line && !casing)) return;
       try {
-        /* v10.32 TRUE CAUSE line invisible: plain {lat,lng} put
-           into Google MVCArray path (insertAt/setAt need a real
-           LatLng) broke the polyline rendering. Convert. */
-        var hp = (maps.LatLng) ? new maps.LatLng(headPos.lat, headPos.lng) : headPos;
+        var hpPos = headPos, drop = 0;
+        var ref = line || casing, rp = ref.getPath();
+        if (rp && rp.getLength() > 1) {
+          var arr = [];
+          for (var i = 0; i < Math.min(rp.getLength(), 120); i++) {
+            var q = rp.getAt(i);
+            arr.push({ lat: (typeof q.lat === 'function') ? q.lat() : q.lat,
+                       lng: (typeof q.lng === 'function') ? q.lng() : q.lng });
+          }
+          var pr = projectOnRoute(arr, headPos);
+          if (pr && pr.d < 60) { hpPos = pr.pt; drop = pr.seg; }
+        }
+        /* v10.32 plain {lat,lng} in MVCArray broke rendering: real LatLng */
+        var hp = (maps.LatLng) ? new maps.LatLng(hpPos.lat, hpPos.lng) : hpPos;
         [line, casing].forEach(function (pl) {
           if (!pl) return;
           var path = pl.getPath();
           if (!path || !path.getLength()) return;
-          if (headIn) path.setAt(0, hp); else path.insertAt(0, hp);
+          /* drop passed points (turn: no line stuck behind) */
+          var d = Math.min(drop, Math.max(0, path.getLength() - 2));
+          for (var k = 0; k < d; k++) path.removeAt(0);
+          if (headIn || d > 0) path.setAt(0, hp); else path.insertAt(0, hp);
         });
         headIn = true;
       } catch (e) {}
@@ -888,12 +929,12 @@
         for (var si = 1; si < out.length - 1; si++) {
           var dy = (out[si].lat - sm[sm.length-1].lat) * 111320;
           var dx = (out[si].lng - sm[sm.length-1].lng) * 111320 * Math.cos(out[si].lat * Math.PI / 180);
-          if (Math.hypot(dx, dy) >= 8) sm.push(out[si]);
+          if (Math.hypot(dx, dy) >= 3) sm.push(out[si]); /* v10.38 8m chords cut corners = line beside green road line */
         }
         sm.push(out[out.length - 1]); out = sm;
       }
-      if (out.length > 500) {
-        var step = Math.ceil(out.length / 500), slim = [];
+      if (out.length > 900) { /* v10.38 keep road geometry, no corner cutting */
+        var step = Math.ceil(out.length / 900), slim = [];
         for (var i = 0; i < out.length; i += step) slim.push(out[i]);
         if (slim[slim.length - 1] !== out[out.length - 1]) slim.push(out[out.length - 1]);
         out = slim;
@@ -913,6 +954,12 @@
         pts = trimBehind([headPos].concat(pts), headPos).slice(1);
       }
       if (headPos && pts.length === 1) pts = [headPos, pts[0]]; /* v10.32 never no line */
+      /* v10.38 start line exactly on road at van progress:
+         projection replaces raw-GPS spur, behind points gone */
+      if (headPos && pts.length > 1) {
+        var _pr = projectOnRoute(pts, headPos);
+        if (_pr && _pr.d < 60) pts = [_pr.pt].concat(pts.slice(_pr.seg + 1));
+      }
       /* v10.33 line stuck/shake: every 700ms tick trimBehind
          shortened pts, sig changed, whole polyline was redrawn
          (setOptions) = flicker/shake, and on road change the
@@ -929,11 +976,11 @@
       if (line && lastPts && pts.length > 1 && stopsSig === lastStopsSig) {
         var _endD = hkDistToRouteM(pts[pts.length - 1], [lastPts[lastPts.length - 1]]);
         if (_endD < 30) {
-          var _same = true, _step = Math.max(1, Math.floor(pts.length / 12));
+          var _same = true, _step = Math.max(1, Math.floor(pts.length / 24));
           for (var _ci = 0; _ci < pts.length; _ci += _step) {
-            if (hkDistToRouteM(pts[_ci], lastPts) > 18) { _same = false; break; }
+            if (hkDistToRouteM(pts[_ci], lastPts) > 6) { _same = false; break; } /* v10.38 was 18m: old line kept beside green line */
           }
-          if (_same && hkDistToRouteM(pts[pts.length - 1], lastPts) > 18) _same = false;
+          if (_same && hkDistToRouteM(pts[pts.length - 1], lastPts) > 6) _same = false;
           if (_same) { applyHead(); return; } /* lastPts stays: drawn line untouched */
         }
       }
@@ -961,10 +1008,7 @@
         var lineOpts = {
           path: pts, map: gmap, clickable: false, zIndex: 900,
           strokeColor: color, strokeWeight: 6, /* v10.37 wider + translucent: jam colour on top */
-          strokeOpacity: opts.fallback ? 0.45 : 0.55,
-          icons: [{ icon: { path: 'M 0,-1 0,1', strokeColor: color,
-                    strokeOpacity: 1, strokeWeight: 5, scale: 6 },
-                    offset: '0', repeat: '20px' }] /* solid blue dashes, jam in gaps */
+          strokeOpacity: opts.fallback ? 0.5 : 0.6 /* v10.38 dash icons removed: dashes crawled/shook as head moved; translucent solid still lets jam show through on top */
         };
         if (!line) line = new maps.Polyline(lineOpts);
         else line.setOptions(lineOpts);
@@ -1045,7 +1089,7 @@
          then surge. Critically-damped spring (tau 750ms) with
          velocity feed-forward: van velocity itself is continuous,
          a fix can only bend it gradually. Same pos drives camera. */
-      var tau = 520, steps /* v10.37 Jahid: van too slow; spring quicker to real speed, still critically damped = smooth, no stick/surge */ = Math.max(1, Math.ceil(dt / 16.7)), h = dt / steps;
+      var tau = 420, steps /* v10.38 van a bit faster, critically damped smooth */ /* v10.37 Jahid: van too slow; spring quicker to real speed, still critically damped = smooth, no stick/surge */ = Math.max(1, Math.ceil(dt / 16.7)), h = dt / steps;
       for (var i = 0; i < steps; i++) {
         var aLat = (pred.lat - cur.lat) * 1000000 / (tau * tau) + 2 * (vel.lat * dAge - curVel.lat) * 1000 / tau;
         var aLng = (pred.lng - cur.lng) * 1000000 / (tau * tau) + 2 * (vel.lng * dAge - curVel.lng) * 1000 / tau;
@@ -1087,7 +1131,7 @@
             var v = { lat: (p.lat - target.lat) / dt, lng: (p.lng - target.lng) / dt };
             var sp = distM(p, target) / dt; /* m/s */
             if ((sp < 1.5 || distM(p, target) < 3) && !(speedKmh != null && isFinite(Number(speedKmh)) && Number(speedKmh) >= 5)) { vel.lat *= 0.4; vel.lng *= 0.4; } /* v10.34 moving speed: tiny fix must not kill rolling velocity */
-            else if (sp < 45) { var w = Math.max(0.18, Math.min(0.40, dt / (dt + 1.4))); /* v10.37 velocity reaches real speed sooner (van felt slow), still time-weighted smooth */ vel.lat = vel.lat * (1 - w) + v.lat * w; vel.lng = vel.lng * (1 - w) + v.lng * w; } /* v10.5 time-weighted velocity */
+            else if (sp < 45) { var w = Math.max(0.20, Math.min(0.46, dt / (dt + 1.1))); /* v10.38 reaches real speed sooner, smooth */ /* v10.37 velocity reaches real speed sooner (van felt slow), still time-weighted smooth */ vel.lat = vel.lat * (1 - w) + v.lat * w; vel.lng = vel.lng * (1 - w) + v.lng * w; } /* v10.5 time-weighted velocity */
             else { vel = { lat: 0, lng: 0 }; }
           }
         }
