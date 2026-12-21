@@ -1,6 +1,6 @@
 {
-  "versionCode": 115,
-  "versionName": "10.26",
-  "apkUrl": "https://github.com/JAHID-5243/hk_cosmetics/releases/download/v10.26/hk_cosmetics_v1.apk",
-  "notes": "HK v10.26 van never disappears, zoom follow, turn zoom, line attached"
+  "versionCode": 116,
+  "versionName": "10.27",
+  "apkUrl": "https://github.com/JAHID-5243/hk_cosmetics/releases/download/v10.27/hk_cosmetics_v1.apk",
+  "notes": "HK v10.27 map moves rotates, 300-500m ahead zoom, trail erased, smooth van"
 }
