@@ -1,6 +1,6 @@
 {
-  "versionCode": 131,
-  "versionName": "10.42",
-  "apkUrl": "https://github.com/JAHID-5243/hk_cosmetics/releases/download/v10.42/hk_cosmetics_v1.apk",
-  "notes": "HK v10.42 Google Jam Map live pin slightly more zoom"
+  "versionCode": 132,
+  "versionName": "10.43",
+  "apkUrl": "https://github.com/JAHID-5243/hk_cosmetics/releases/download/v10.43/hk_cosmetics_v1.apk",
+  "notes": "HK v10.43 no leftover line after delivery done, van heading line changes instantly"
 }
