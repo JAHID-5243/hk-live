@@ -713,6 +713,28 @@
 
   function makeRouteDrawer(maps, gmap) {
     var line = null, casing = null, stopMarkers = [], lastSig = '';
+    var headPos = null, headIn = false, headAt = 0;
+    /* v10.26 line head = smoothed van pos, updated every frame:
+       line never torn/behind/side of the van. */
+    function applyHead() {
+      if (!line || !headPos) return;
+      try {
+        [line, casing].forEach(function (pl) {
+          if (!pl) return;
+          var path = pl.getPath();
+          if (!path || !path.getLength()) return;
+          if (headIn) path.setAt(0, headPos); else path.insertAt(0, headPos);
+        });
+        headIn = true;
+      } catch (e) {}
+    }
+    function setHead(pos) {
+      if (!pos || !isFinite(pos.lat) || !isFinite(pos.lng)) return;
+      headPos = { lat: pos.lat, lng: pos.lng };
+      var now = Date.now();
+      if (now - headAt < 90) return; /* smooth, no redraw shake */
+      headAt = now; applyHead();
+    }
     function clean(pts) {
       var out = [];
       (pts || []).forEach(function (q) {
@@ -741,8 +763,8 @@
       opts = opts || {};
       var pts = clean(route);
       var sig = JSON.stringify([pts, stops || [], !!opts.fallback, opts.color || '']);
-      if (sig === lastSig) return;
-      lastSig = sig;
+      if (sig === lastSig) { applyHead(); return; }
+      lastSig = sig; headIn = false;
       var color = opts.color || '#1a73e8';
       if (pts.length > 1) {
         /* v10.22: SOLID blue delivery line (Jahid: no dot-dot purple).
@@ -753,7 +775,7 @@
           strokeWeight: 8, strokeOpacity: 0.55 }; /* v10.25 casing for slightly thicker blue */
         if (!casing) casing = new maps.Polyline(casingOpts);
         else casing.setOptions(casingOpts);
-        casing.setMap(gmap);
+        casing.setMap(gmap); applyHead();
         var lineOpts = {
           path: pts, map: gmap, clickable: false, zIndex: 900,
           strokeColor: color, strokeWeight: 5, /* v10.25 slightly thicker blue, still on road */
@@ -790,7 +812,7 @@
       }
       stopMarkers.length = list.length;
     }
-    return { update: update,
+    return { update: update, setHead: setHead,
       count: function () { return stopMarkers.length; },
       hasLine: function () { return !!line; } };
   }
@@ -897,6 +919,38 @@
     return { lat: camCur.lat + (vanPos.lat - camCur.lat) * k,
              lng: camCur.lng + (vanPos.lng - camCur.lng) * k };
   }
+  /* v10.26 turn zoom: right/left/roundabout within 350m ->
+     zoom OUT a little so the turn is seen; turn passed ->
+     zoom back in on the van. Smooth steps, never a jump. */
+  function makeTurnZoom(gmap, isFollow) {
+    var base = null, active = false, timer = null, target = null;
+    function animateTo(z) {
+      target = z;
+      if (timer) return;
+      timer = setInterval(function () {
+        try {
+          var cur = gmap.getZoom() || target;
+          var d = target - cur;
+          if (Math.abs(d) < 0.06) { gmap.setZoom(target); clearInterval(timer); timer = null; return; }
+          gmap.setZoom(cur + Math.max(-0.12, Math.min(0.12, d * 0.35)));
+        } catch (e) { clearInterval(timer); timer = null; }
+      }, 50);
+    }
+    return {
+      update: function (distM) {
+        if (!isFollow()) { active = false; return; }
+        if (distM != null && isFinite(distM) && distM <= 350 && distM > 35 && !active) {
+          base = gmap.getZoom() || 16; active = true;
+          animateTo(Math.max(14, base - 1.5));
+        } else if (active && (distM == null || !isFinite(distM) || distM > 420)) {
+          active = false;
+          if (base != null) animateTo(base);
+        }
+      },
+      userZoom: function () { active = false; base = null; if (timer) { clearInterval(timer); timer = null; } },
+      animating: function () { return !!timer; }
+    };
+  }
   function vanOffScreen(gmap, pos) {
     try {
       var b = gmap.getBounds();
@@ -922,13 +976,13 @@
       pointers[id] = { x: x, y: y };
       if (count() === 1) { startX = x; startY = y; tapAt = Date.now(); tapMoved = false; tapMulti = false; }
       state.touching = true; state.touchAt = Date.now(); if (count() === 1) state.dragging = false; /* v9.0: finger resting on map must NOT freeze camera (Google-like); only a real drag pauses */
-      if (count() > 1) { tapMulti = true; state.pinching = true; state.pinchAt = Date.now(); onManual(); } /* v10.16 pinch/rotate latches manual until live/dot tap */
+      if (count() > 1) { tapMulti = true; state.pinching = true; state.pinchAt = Date.now(); } /* v10.26 pinch zoom: follow stays, map keeps moving with van */
     }
     function move(x, y, id) {
       if (!pointers[id]) return;
       pointers[id] = { x: x, y: y }; state.touchAt = Date.now(); if (count() > 1) { state.pinching = true; state.pinchAt = Date.now(); }
       if (Math.hypot(x - startX, y - startY) > 14) tapMoved = true;
-      if (count() > 1) onManual(); /* v10.16 pinch zoom stays, no auto live return */
+      /* v10.26 pinch: no manual latch - only single-finger drag pan latches */
       if (count() === 1 && Math.hypot(x - startX, y - startY) > 12) { state.dragging = true; state.dragAt = Date.now(); onManual(); }
     }
     function up(id, x, y, cancelled) {
@@ -1101,8 +1155,13 @@
     fsBtn.classList.add('hk-show'); /* customer/panel: always visible */
     var zinBtn=document.createElement('button'); zinBtn.type='button'; zinBtn.className='hk-traffic-zoom'; zinBtn.textContent='+'; zinBtn.title='Zoom in'; zinBtn.setAttribute('aria-label','Zoom in');
     var zoutBtn=document.createElement('button'); zoutBtn.type='button'; zoutBtn.className='hk-traffic-zoom'; zoutBtn.textContent='−'; zoutBtn.title='Zoom out'; zoutBtn.setAttribute('aria-label','Zoom out');
-    zinBtn.addEventListener('click',function(){ if(googleState){ userZoomed=true; zoomPauseUntil=Date.now()+900; setFollow(false); googleState.map.setZoom(Math.min(20,(googleState.map.getZoom()||16)+1)); } });
-    zoutBtn.addEventListener('click',function(){ if(googleState){ userZoomed=true; zoomPauseUntil=Date.now()+900; setFollow(false); googleState.map.setZoom(Math.max(3,(googleState.map.getZoom()||16)-1)); } }); /* v9.3 zoom stays */
+    function zoomBtn(d){ if(!googleState) return; userZoomed=true; if(turnZoom) turnZoom.userZoom();
+      googleState.map.setZoom(Math.max(3,Math.min(20,(googleState.map.getZoom()||16)+d)));
+      if(fleetMode){ setFollow(false); return; } /* GM fleet manual stays */
+      /* v10.26 +/- zoom: follow STAYS, van centred at new zoom, map keeps moving */
+      zoomPauseUntil=0; if(!follow) setFollow(true); centerOnDot(false); }
+    zinBtn.addEventListener('click',function(){ zoomBtn(1); });
+    zoutBtn.addEventListener('click',function(){ zoomBtn(-1); });
     ctlStack.appendChild(zinBtn); ctlStack.appendChild(zoutBtn);
     ctlStack.appendChild(fsBtn);
     ctlStack.appendChild(recenterBtn);
@@ -1160,8 +1219,11 @@
         car: plate ? plate.textContent.trim() : '' };
     }
     var camCur = null, camLastT = 0;
+    var turnZoom = null;
     var follower = makeFollower(function (pos, heading) {
-      if (!visible || !googleState || !follow) return;
+      if (!visible || !googleState) return;
+      if (routeDrawer) routeDrawer.setHead(pos); /* v10.26 line attached to van */
+      if (!follow) return;
       if (dot) dot.setPositionExact(pos, heading); /* van = smoothed pos */
       if (gesture.dragging || gesture.pinching || Date.now()<zoomPauseUntil) { camLastT = 0; return; } /* v9.3 pinch/zoom: never fight hand */
       var now = Date.now();
@@ -1177,6 +1239,8 @@
       updateFleet(); /* v9.3 all drivers, online+offline */
       var view = liveView(map, opts);
       if(!fleetMode) follower.fix(view, view.heading, view.speed); /* fleet: camera never yanked */
+      if(!fleetMode && routeDrawer) routeDrawer.setHead(view);
+      if(turnZoom && !fleetMode) turnZoom.update(opts.getTurnDist ? opts.getTurnDist() : (pendingRoute && pendingRoute.opts ? pendingRoute.opts.turnDistM : null));
       if (dot) {
         if (!follow) { dot.setPosition({ lat: view.lat, lng: view.lng }); dot.setHeading(view.heading); }
         dot.setVan(view.van || vanFromDom());
@@ -1284,7 +1348,8 @@
           ctlStack.insertBefore(layersCtl.btn, recenterBtn); /* fs / layers / recenter, 12px gaps */
           if (pendingRoute) routeDrawer.update(pendingRoute.route, pendingRoute.stops, pendingRoute.opts);
           maps.event.addListener(googleState.map, 'dragstart', function () { setFollow(false); });
-          maps.event.addListener(googleState.map, 'zoom_changed', function () { if (Date.now() > zoomGuardUntil) { userZoomed = true; zoomPauseUntil = Date.now() + 900; if (!fleetMode) setFollow(false); } }); /* v10.16 hand zoom latches manual */
+          turnZoom = makeTurnZoom(googleState.map, function(){ return follow && !fleetMode; });
+          maps.event.addListener(googleState.map, 'zoom_changed', function () { if (Date.now() > zoomGuardUntil && !(turnZoom && turnZoom.animating())) { userZoomed = true; if (fleetMode) setFollow(false); } }); /* v10.26 hand zoom: follow stays (fleet manual only) */
           /* zoom is never set programmatically after open, so any
              zoom change is the hand (+/- buttons, pinch, dblclick) */
           /* zoom +/- or pinch-zoom keeps follow: van stays centred */
@@ -1397,7 +1462,9 @@
       var dot2Shown = gotRealFix2;
       if(!dot2Shown){ try{ dot2.remove(); }catch(e){} }
       var camCur2 = null, camLastT2 = 0;
+      var turnZoom2 = makeTurnZoom(state.map, function(){ return follow2; });
       var follower2 = makeFollower(function (pos, heading) {
+        if (routeDrawer2) routeDrawer2.setHead(pos); /* v10.26 line attached */
         if (!follow2) return;
         dot2.setPositionExact(pos, heading); /* van = smoothed pos */
         if (gesture2.dragging || gesture2.pinching) { camLastT2 = 0; return; } /* v9.2 */
@@ -1458,7 +1525,9 @@
         if (follow2) setFollow2(false);
         recenter2.classList.add('hk-show'); /* Back to live appears */
       }
-      var zoomGuard2Until = 0; var userZoomed2 = false; zoomFn2=function(d){ userZoomed2=true; manualDrag2(); state.map.setZoom(Math.max(3,Math.min(20,(state.map.getZoom()||16)+d))); }; /* v9.2 */
+      var zoomGuard2Until = 0; var userZoomed2 = false; zoomFn2=function(d){ userZoomed2=true; turnZoom2.userZoom();
+        state.map.setZoom(Math.max(3,Math.min(20,(state.map.getZoom()||16)+d)));
+        if(follow2 && !manualPan2) centerOnDot2(null,false); }; /* v10.26 +/- zoom: follow stays, map keeps moving, van never lost */
       function centerOnDot2(heading, zoomStreet) {
         if (heading != null && isFinite(Number(heading))) lastHeading2 = normalizeHeading(heading);
         follower2.snap(lastPos, heading);
@@ -1581,7 +1650,7 @@
         showPin(e.latLng.lat(), e.latLng.lng());
       });
       maps.event.addListener(state.map, 'dragstart', manualDrag2);
-      maps.event.addListener(state.map, 'zoom_changed', function () { if (Date.now() > zoomGuard2Until) { userZoomed2 = true; manualDrag2(); } }); /* v10.16 hand zoom latches manual */
+      maps.event.addListener(state.map, 'zoom_changed', function () { if (Date.now() > zoomGuard2Until && !turnZoom2.animating()) { userZoomed2 = true; } }); /* v10.26 pinch/button zoom: follow stays */
       /* zoom never set programmatically => any zoom change = hand */
       /* zoom_changed also fires on fullscreen resize: never kill follow (van would drive off). Drag/pinch-drag handled by watchManual/dragstart. */
       window.addEventListener('message', function (event) {
@@ -1601,6 +1670,7 @@
           routeDrawer2.update(data.route, data.stops,
             { fallback: !!data.fallback });
         }
+        turnZoom2.update(data.turnDistM != null ? Number(data.turnDistM) : null); /* v10.26 */
         var lat = Number(data.lat), lng = Number(data.lng);
         var firstReal2 = false, bigJump2 = false;
         if (data.real === false) { /* v10.6 no phone fix yet: never feed Dubai default as GPS */ }
@@ -1612,6 +1682,7 @@
           lastPos = { lat: lat, lng: lng };
           if(!dot2Shown){ dot2Shown = true; dot2 = makeVan(maps, state.map, lastPos, data.heading); if(data.van) dot2.setVan(data.van); }
           follower2.fix(lastPos, data.heading, data.speedKmh); /* always track, even inspecting */
+          routeDrawer2.setHead(lastPos);
           if (!follow2 && dot2) { dot2.setPosition(lastPos); dot2.setHeading(data.heading); }
           if ((firstReal2 || bigJump2) && !pinPos && !manualPan2) { /* v10.16 manual view never yanked */
             /* v10.6 first real fix / new country: street zoom on
