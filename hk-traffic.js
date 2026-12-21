@@ -942,19 +942,29 @@
       lastSig = sig; lastPts = pts; lastStopsSig = stopsSig; headIn = false;
       var color = opts.color || '#1a73e8';
       if (pts.length > 1) {
-        /* v10.22: SOLID blue delivery line (Jahid: no dot-dot purple).
-           White casing under it keeps blue readable over red/yellow/
-           green jam lines on the same road. */
+        /* v10.37 Jahid: red/yellow jam must sit ON TOP of the
+           blue delivery line. Google TrafficLayer has no zIndex
+           and always renders BELOW polylines, and the old white
+           casing (weight 8, opacity .55) + solid blue (opacity 1)
+           hid the jam colour on the route road completely. So the
+           line is now translucent: pale blue underlay + half-
+           opacity solid blue + solid blue dashes with gaps. Jam
+           red/yellow shows through the solid part and full-strength
+           in the dash gaps, on top of the blue; blue route still
+           clearly readable on clear roads. */
         var casingOpts = { path: pts, map: gmap, clickable: false,
-          zIndex: 899, strokeColor: '#ffffff',
-          strokeWeight: 8, strokeOpacity: 0.55 }; /* v10.25 casing for slightly thicker blue */
+          zIndex: 899, strokeColor: color,
+          strokeWeight: 9, strokeOpacity: 0.22 }; /* v10.37 pale underlay, jam shows through */
         if (!casing) casing = new maps.Polyline(casingOpts);
         else casing.setOptions(casingOpts);
         casing.setMap(gmap);
         var lineOpts = {
           path: pts, map: gmap, clickable: false, zIndex: 900,
-          strokeColor: color, strokeWeight: 5, /* v10.25 slightly thicker blue, still on road */
-          strokeOpacity: opts.fallback ? 0.9 : 1
+          strokeColor: color, strokeWeight: 6, /* v10.37 wider + translucent: jam colour on top */
+          strokeOpacity: opts.fallback ? 0.45 : 0.55,
+          icons: [{ icon: { path: 'M 0,-1 0,1', strokeColor: color,
+                    strokeOpacity: 1, strokeWeight: 5, scale: 6 },
+                    offset: '0', repeat: '20px' }] /* solid blue dashes, jam in gaps */
         };
         if (!line) line = new maps.Polyline(lineOpts);
         else line.setOptions(lineOpts);
@@ -1035,7 +1045,7 @@
          then surge. Critically-damped spring (tau 750ms) with
          velocity feed-forward: van velocity itself is continuous,
          a fix can only bend it gradually. Same pos drives camera. */
-      var tau = 750, steps = Math.max(1, Math.ceil(dt / 16.7)), h = dt / steps;
+      var tau = 520, steps /* v10.37 Jahid: van too slow; spring quicker to real speed, still critically damped = smooth, no stick/surge */ = Math.max(1, Math.ceil(dt / 16.7)), h = dt / steps;
       for (var i = 0; i < steps; i++) {
         var aLat = (pred.lat - cur.lat) * 1000000 / (tau * tau) + 2 * (vel.lat * dAge - curVel.lat) * 1000 / tau;
         var aLng = (pred.lng - cur.lng) * 1000000 / (tau * tau) + 2 * (vel.lng * dAge - curVel.lng) * 1000 / tau;
@@ -1077,7 +1087,7 @@
             var v = { lat: (p.lat - target.lat) / dt, lng: (p.lng - target.lng) / dt };
             var sp = distM(p, target) / dt; /* m/s */
             if ((sp < 1.5 || distM(p, target) < 3) && !(speedKmh != null && isFinite(Number(speedKmh)) && Number(speedKmh) >= 5)) { vel.lat *= 0.4; vel.lng *= 0.4; } /* v10.34 moving speed: tiny fix must not kill rolling velocity */
-            else if (sp < 45) { var w = Math.max(0.15, Math.min(0.32, dt / (dt + 2.0))); /* v10.35 velocity steadier: GPS timing noise must not pulse van speed */ vel.lat = vel.lat * (1 - w) + v.lat * w; vel.lng = vel.lng * (1 - w) + v.lng * w; } /* v10.5 time-weighted velocity */
+            else if (sp < 45) { var w = Math.max(0.18, Math.min(0.40, dt / (dt + 1.4))); /* v10.37 velocity reaches real speed sooner (van felt slow), still time-weighted smooth */ vel.lat = vel.lat * (1 - w) + v.lat * w; vel.lng = vel.lng * (1 - w) + v.lng * w; } /* v10.5 time-weighted velocity */
             else { vel = { lat: 0, lng: 0 }; }
           }
         }
