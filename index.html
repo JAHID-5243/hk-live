@@ -175,7 +175,7 @@
 </div>
 
 <script src="maplibre-gl.js"></script>
-<script src="hk-traffic.js?v=112"></script>
+<script src="hk-traffic.js?v=115"></script>
 <script>
   /* v2.0 MAP ENGINE (viewer + panel): MapLibre GL bundled locally
      (no CDN), the same engine + look as the driver app since v1.8.
@@ -204,12 +204,14 @@
             /* v8.1: pinch/button zoom keeps follow - van stays centred
                at the zoom the hand chose. Only drag/rotate/pitch pause. */
             if(evName === 'zoomstart'){
+              this._hkPinching = true; /* v10.26 zoom: follow stays */
               this.hkGestureActive = true; this.hkGestureUntil = Date.now() + 1200; /* v9.2 pinch: follow ease must not fight hand */
               if(this._hkGestureWatchdog) clearTimeout(this._hkGestureWatchdog);
               var selfZ = this;
               this._hkGestureWatchdog = setTimeout(function(){ selfZ.hkGestureTypes={}; selfZ.hkGestureActive=false; selfZ.hkGestureUntil=0; }, 3000);
               return;
             }
+            if(this._hkPinching) return; /* v10.26 pinch parts never latch */
             this.hkFollowOff = true;
             this.hkGestureActive = true;
             this.hkGestureUntil = Date.now() + 4000;
@@ -348,6 +350,7 @@
             delete self.hkGestureTypes[kind];
             try{ self.hkUserZoom = self.gl.getZoom(); }catch(err){}
             self.hkGestureActive = Object.keys(self.hkGestureTypes).length > 0;
+                if(kind === 'zoom'){ var selfP = self; setTimeout(function(){ selfP._hkPinching = false; }, 800); }
                 if(!self.hkGestureActive) self._hkManualNotified = false;
             self.hkGestureUntil = Date.now() + 300; /* v8.1: camera resumes promptly */
             if(typeof self.hkOnGestureEnd === 'function'){
@@ -357,7 +360,7 @@
         });
       });
       this.gl.on('rotate', function(){
-        if(self.hkGestureActive && !self.hkFollowOff && Date.now() > (self._hkProgUntil || 0) && self._hkGestureBearing != null && Math.abs(((self.hkBearing() - self._hkGestureBearing + 540) % 360) - 180) > 4){ self.hkFollowOff = true; if(!self._hkManualNotified){ self._hkManualNotified = true; if(typeof self.hkOnGesture === 'function'){ try{ self.hkOnGesture('rotatestart'); }catch(err){} } } } /* v9.2 hand rotate: follow must not snap back */
+        if(self.hkGestureActive && !self._hkPinching && !self.hkFollowOff && Date.now() > (self._hkProgUntil || 0) && self._hkGestureBearing != null && Math.abs(((self.hkBearing() - self._hkGestureBearing + 540) % 360) - 180) > 4){ self.hkFollowOff = true; if(!self._hkManualNotified){ self._hkManualNotified = true; if(typeof self.hkOnGesture === 'function'){ try{ self.hkOnGesture('rotatestart'); }catch(err){} } } } /* v9.2 hand rotate: follow must not snap back */
         if(typeof self.hkOnRotate === 'function'){
           try{ self.hkOnRotate(self.hkBearing()); }catch(err){}
         }
