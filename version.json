@@ -1,6 +1,6 @@
 {
-  "versionCode": 104,
-  "versionName": "10.15",
-  "apkUrl": "https://github.com/JAHID-5243/hk_cosmetics/releases/download/v10.15/hk_cosmetics_v1.apk",
-  "notes": "HK v10.15 driver map drag stays, dot tap returns to live"
+  "versionCode": 105,
+  "versionName": "10.16",
+  "apkUrl": "https://github.com/JAHID-5243/hk_cosmetics/releases/download/v10.16/hk_cosmetics_v1.apk",
+  "notes": "HK v10.16 Google jam map drag/zoom stays until live tap, pin box small"
 }
