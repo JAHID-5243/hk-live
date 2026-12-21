@@ -219,7 +219,7 @@
 </div>
 
 <script src="maplibre-gl.js"></script>
-<script src="../hk-traffic.js?v=111"></script>
+<script src="../hk-traffic.js?v=112"></script>
 <script>
   /* v2.0 MAP ENGINE (viewer + panel): MapLibre GL bundled locally
      (no CDN), the same engine + look as the driver app since v1.8.
@@ -813,12 +813,12 @@
           var spd = dFix/(dtFix/1000); /* m/s */
           if(spd <= 45){ /* ignore GPS teleports */
             var iv = { lat:(to.lat-this._drFix.lat)/dtFix, lng:(to.lng-this._drFix.lng)/dtFix };
-            if(spd < 1.5){
+            if(spd < 1.5 || dFix < 3){ /* v10.25 jitter deadband */
               var decay = Math.exp(-dtFix/500);
               this._drVel = this._drVel
                 ? { lat:this._drVel.lat*decay, lng:this._drVel.lng*decay } : iv;
             } else {
-              var w = Math.max(0.35, Math.min(0.75, dtFix/(dtFix+1200)));
+              var w = Math.max(0.2, Math.min(0.45, dtFix/(dtFix+1800))); /* v10.25 gentler velocity */
               this._drVel = this._drVel
                 ? { lat:this._drVel.lat*(1-w)+iv.lat*w, lng:this._drVel.lng*(1-w)+iv.lng*w }
                 : iv;
@@ -854,7 +854,7 @@
              Feed-forward of target velocity keeps the van glued
              to the predicted path without lag or overshoot. */
           var gapM = distM(cur,want);
-          var tau = 420;
+          var tau = 520; /* v10.25 softer spring: no shake */
           var pos = { lat:cur.lat, lng:cur.lng };
           var vel = self._drSpringVel || { lat:0, lng:0 };
           var steps = Math.max(1, Math.ceil(dt/16.7)), h = dt/steps;
