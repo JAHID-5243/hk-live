@@ -1,6 +1,6 @@
 {
-  "versionCode": 107,
-  "versionName": "10.18",
-  "apkUrl": "https://github.com/JAHID-5243/hk_cosmetics/releases/download/v10.18/hk_cosmetics_v1.apk",
-  "notes": "HK v10.18 speaker button on map, voice OFF for all drivers by default"
+  "versionCode": 108,
+  "versionName": "10.19",
+  "apkUrl": "https://github.com/JAHID-5243/hk_cosmetics/releases/download/v10.19/hk_cosmetics_v1.apk",
+  "notes": "HK v10.19 speaker voice ON by default (dong off only), route line reroutes fast"
 }
