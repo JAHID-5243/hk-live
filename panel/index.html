@@ -2115,6 +2115,7 @@
           /* v10.14: number the driver sent the link to (auto from
              link, customer typed nothing); '' on old links */
           customerNumber: (typeof f.customerNumber === 'string') ? f.customerNumber : '',
+          customerName: (typeof f.customerName === 'string') ? f.customerName : '',
           driverName: (p && p.name) || (p && p.id) || '' });
       }
     });
@@ -2139,7 +2140,7 @@
     var all = [];
     (people || []).forEach(function(p){ all = all.concat(feedbackList(p)); });
     all.sort(function(a, b){ return b.ts - a.ts; });
-    var sig = all.map(function(f){ return f.token + ':' + f.stars + ':' + f.ts + ':' + f.comment + ':' + f.customerNumber; }).join('|');
+    var sig = all.map(function(f){ return f.token + ':' + f.stars + ':' + f.ts + ':' + f.comment + ':' + f.customerNumber + ':' + f.customerName; }).join('|');
     if(sig === fbSig) return; /* poll re-renders must not flicker */
     fbSig = sig;
     box.innerHTML = '';
@@ -2163,6 +2164,11 @@
       when.textContent = f.ts ? (' · ' + new Date(f.ts).toLocaleString([], { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })) : '';
       head.appendChild(st); head.appendChild(who); head.appendChild(when);
       row.appendChild(head);
+      if(f.customerName){
+        var nm = document.createElement('div'); nm.className = 'fb-comment';
+        nm.textContent = '👤 1. Customer name = ' + f.customerName;
+        row.appendChild(nm);
+      }
       if(f.customerNumber){
         var cn = document.createElement('div'); cn.className = 'fb-comment';
         var ca = document.createElement('a');
@@ -2173,7 +2179,7 @@
       }
       if(f.comment){
         var cm = document.createElement('div'); cm.className = 'fb-comment';
-        cm.textContent = f.comment;
+        cm.textContent = '2. Your comments = ' + f.comment;
         row.appendChild(cm);
       }
       card.appendChild(row);
