@@ -1,6 +1,6 @@
 {
-  "versionCode": 112,
-  "versionName": "10.23",
-  "apkUrl": "https://github.com/JAHID-5243/hk_cosmetics/releases/download/v10.23/hk_cosmetics_v1.apk",
-  "notes": "HK v10.23 app never touches phone sound, voice direction speaks"
+  "versionCode": 113,
+  "versionName": "10.24",
+  "apkUrl": "https://github.com/JAHID-5243/hk_cosmetics/releases/download/v10.24/hk_cosmetics_v1.apk",
+  "notes": "HK v10.24 voice 400/200m, thin blue line, dot zoom on van"
 }
