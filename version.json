@@ -1,6 +1,6 @@
 {
-  "versionCode": 121,
-  "versionName": "10.32",
-  "apkUrl": "https://github.com/JAHID-5243/hk_cosmetics/releases/download/v10.32/hk_cosmetics_v1.apk",
-  "notes": "HK v10.32 Jam Map blue line with van + hand rotate"
+  "versionCode": 122,
+  "versionName": "10.33",
+  "apkUrl": "https://github.com/JAHID-5243/hk_cosmetics/releases/download/v10.33/hk_cosmetics_v1.apk",
+  "notes": "HK v10.33 stable line, smooth van, 400m ahead zoom"
 }
