@@ -863,7 +863,7 @@
 
   function makeRouteDrawer(maps, gmap) {
     var line = null, casing = null, stopMarkers = [], lastSig = '', lastPts = null, lastStopsSig = ''; /* v10.33 */
-    var headPos = null, headIn = false, headAt = 0;
+    var headPos = null, headIn = false, headAt = 0, headFloor = null; /* v10.45 furthest van progress: line never behind it */
     /* v10.26 line head = smoothed van pos, updated every frame:
        line never torn/behind/side of the van. */
     /* v10.38 Jahid: blue line ran BESIDE/above the green traffic
@@ -886,10 +886,16 @@
         var tt = len2 ? Math.max(0, Math.min(1, -(ax * ex + ay * ey) / len2)) : 0;
         var px = ax + ex * tt, py = ay + ey * tt, d = Math.hypot(px, py);
         /* score penalises progress along route: parallel return
-           road later in route cannot steal head from outbound */
-        var score = d + (cum + segLen * tt) * 0.05;
+           road later in route cannot steal head from outbound.
+           v10.45 Jahid screenshot: free map no line behind van,
+           Jam Map blue line BEHIND van. Penalty was 0.05, so a
+           segment already passed (endpoint behind him, small
+           progress) beat the segment he is ON (progress penalty)
+           and the head stuck behind him, growing at speed.
+           0.005 keeps a small anti-steal guard, head stays AT van. */
+        var score = d + (cum + segLen * tt) * 0.005;
         cum += segLen;
-        if (!best || score < best.score) best = { d: d, score: score, seg: i, t: tt,
+        if (!best || score < best.score) best = { d: d, score: score, seg: i, t: tt, prog: cum + segLen * tt,
           pt: { lat: a.lat + (b.lat - a.lat) * tt, lng: a.lng + (b.lng - a.lng) * tt } };
       }
       return best;
@@ -901,12 +907,22 @@
         var ref = line || casing, rp = ref.getPath();
         if (rp && rp.getLength() > 1) {
           var arr = [];
-          for (var i = 0; i < Math.min(rp.getLength(), 120); i++) {
+          for (var i = 0; i < Math.min(rp.getLength(), 600); i++) { /* v10.45 dense pts: 120 covered too little road, containing segment never found, behind line never dropped */
             var q = rp.getAt(i);
             arr.push({ lat: (typeof q.lat === 'function') ? q.lat() : q.lat,
                        lng: (typeof q.lng === 'function') ? q.lng() : q.lng });
           }
           var pr = projectOnRoute(arr, headPos);
+          /* v10.45 Jahid: Jam blue line behind van, free map none.
+             Smoothed follower head lags the raw van marker at
+             speed (follow off: marker=raw GPS, head=follower),
+             so the drawn line kept the part behind the van.
+             Parent route head is trimmed AT the raw van every
+             700ms (headFloor): never draw behind that progress. */
+          if (headFloor) {
+            var prF = projectOnRoute(arr, headFloor);
+            if (prF && (!pr || prF.prog > pr.prog)) pr = prF;
+          }
           /* v10.39 other road: was pr.d<60 only, so off-route the
              head spur connected van back to old route BEHIND him
              (false line). Always drop points behind projection;
@@ -1019,6 +1035,7 @@
          redraw fought the new route. If new pts are just the
          trimmed suffix of the drawn line (same road ahead) and
          stops unchanged, keep the drawn line, move only head. */
+      if (pts.length > 1) headFloor = { lat: pts[0].lat, lng: pts[0].lng }; /* v10.45 trimmed-at-van head */
       var stopsSig = JSON.stringify([stops || [], !!opts.fallback, opts.color || '']);
       /* v10.36 line shake: clean() resamples points from a
          shifting start every 700ms tick, so the strict 2m
