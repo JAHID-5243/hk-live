@@ -902,59 +902,57 @@
     }
     function applyHead() {
       if (!headPos || (!line && !casing)) return;
+      /* v10.47 Jahid 2026-12-24 17:17: Jam line appeared then
+         disappeared, van froze/stopped; free map line ok.
+         Cause: v10.46 rebuilt + setPath() the ENTIRE remaining
+         route (up to ~4000 pts, both polylines) on every frame /
+         every 3m at speed - main thread blocked, follower/van
+         froze and Google kept re-rendering the whole line.
+         Also a far parallel/loop segment could steal the head
+         projection (prog hundreds of m) and truncating to it
+         deleted the line near the van. Fix ONLY this: skip
+         until head moved >=3m (before any projection), mutate
+         only the head point incrementally (remove passed pts +
+         setAt(0)) like v10.45, and ignore a stolen far
+         projection. Behind-line/headFloor logic unchanged. */
+      if (headApplied && headIn) {
+        var _sdy = (headPos.lat - headApplied.lat) * 111320;
+        var _sdx = (headPos.lng - headApplied.lng) * 111320 * Math.cos(headPos.lat * Math.PI / 180);
+        var _floorFar = false;
+        if (headFloor) {
+          var _fdy = (headFloor.lat - headApplied.lat) * 111320;
+          var _fdx = (headFloor.lng - headApplied.lng) * 111320 * Math.cos(headFloor.lat * Math.PI / 180);
+          _floorFar = Math.hypot(_fdx, _fdy) > 12;
+        }
+        if (!_floorFar && Math.hypot(_sdx, _sdy) < 3) return;
+      }
       try {
         var hpPos = headPos, drop = 0;
         var ref = line || casing, rp = ref.getPath();
         if (rp && rp.getLength() > 1) {
           var arr = [];
-          for (var i = 0; i < Math.min(rp.getLength(), 600); i++) { /* v10.45 dense pts: 120 covered too little road, containing segment never found, behind line never dropped */
+          for (var i = 0; i < Math.min(rp.getLength(), 600); i++) {
             var q = rp.getAt(i);
             arr.push({ lat: (typeof q.lat === 'function') ? q.lat() : q.lat,
                        lng: (typeof q.lng === 'function') ? q.lng() : q.lng });
           }
           var pr = projectOnRoute(arr, headPos);
-          /* v10.45 Jahid: Jam blue line behind van, free map none.
-             Smoothed follower head lags the raw van marker at
-             speed (follow off: marker=raw GPS, head=follower),
-             so the drawn line kept the part behind the van.
-             Parent route head is trimmed AT the raw van every
-             700ms (headFloor): never draw behind that progress. */
+          if (pr && pr.prog > 300) pr = null; /* v10.47 stolen far segment: never truncate line away */
           if (headFloor) {
             var prF = projectOnRoute(arr, headFloor);
-            if (prF && (!pr || prF.prog > pr.prog)) pr = prF;
+            if (prF && prF.prog <= 300 && (!pr || prF.prog > pr.prog)) pr = prF;
           }
-          /* v10.39 other road: was pr.d<60 only, so off-route the
-             head spur connected van back to old route BEHIND him
-             (false line). Always drop points behind projection;
-             on road head sits on road, off road head is the van
-             and line goes to route AHEAD only. */
           if (pr) { drop = pr.seg; if (pr.d < 60) hpPos = pr.pt; }
         }
-        /* v10.46 Jahid video 2026-12-24: blue line AHEAD of van
-           kept cutting/disappearing then returning at speed.
-           Cause: applyHead ran every frame and mutated the live
-           path point-by-point (removeAt(0) in a loop + setAt on
-           line, then casing) - Google rendered those intermediate
-           half-trimmed states, so the line ahead flickered/cut.
-           Fix only this: build the trimmed path once and swap it
-           in atomically with one setPath per polyline, and skip
-           re-applying until the head moved >=3m (invisible lag,
-           far less render churn). Behind-line/headFloor logic
-           above is unchanged. */
-        if (headApplied && drop === 0) {
-          var _ady = (hpPos.lat - headApplied.lat) * 111320;
-          var _adx = (hpPos.lng - headApplied.lng) * 111320 * Math.cos(hpPos.lat * Math.PI / 180);
-          if (Math.hypot(_adx, _ady) < 3) return;
-        }
         var hp = (maps.LatLng) ? new maps.LatLng(hpPos.lat, hpPos.lng) : hpPos;
-        var refPath = ref.getPath();
-        var d = Math.min(drop, Math.max(0, refPath.getLength() - 2));
-        var start = d > 0 ? d + 1 : (headIn ? 1 : 0);
-        if (start > refPath.getLength() - 1) start = refPath.getLength() - 1;
-        var rest = [];
-        for (var k = start; k < refPath.getLength(); k++) rest.push(refPath.getAt(k));
-        var newPath = [hp].concat(rest);
-        [line, casing].forEach(function (pl) { if (pl) pl.setPath(newPath); });
+        [casing, line].forEach(function (pl) {
+          if (!pl) return;
+          var path = pl.getPath();
+          if (!path || !path.getLength()) return;
+          var d = Math.min(drop, Math.max(0, path.getLength() - 2));
+          for (var k = 0; k < d; k++) path.removeAt(0);
+          if (headIn || d > 0) path.setAt(0, hp); else path.insertAt(0, hp);
+        });
         headApplied = { lat: hpPos.lat, lng: hpPos.lng };
         headIn = true;
       } catch (e) {}
