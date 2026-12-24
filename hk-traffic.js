@@ -863,7 +863,7 @@
 
   function makeRouteDrawer(maps, gmap) {
     var line = null, casing = null, stopMarkers = [], lastSig = '', lastPts = null, lastStopsSig = ''; /* v10.33 */
-    var headPos = null, headIn = false, headAt = 0, headFloor = null; /* v10.45 furthest van progress: line never behind it */
+    var headPos = null, headIn = false, headAt = 0, headFloor = null, headApplied = null; /* v10.46 */ /* v10.45 furthest van progress: line never behind it */
     /* v10.26 line head = smoothed van pos, updated every frame:
        line never torn/behind/side of the van. */
     /* v10.38 Jahid: blue line ran BESIDE/above the green traffic
@@ -930,17 +930,32 @@
              and line goes to route AHEAD only. */
           if (pr) { drop = pr.seg; if (pr.d < 60) hpPos = pr.pt; }
         }
-        /* v10.32 plain {lat,lng} in MVCArray broke rendering: real LatLng */
+        /* v10.46 Jahid video 2026-12-24: blue line AHEAD of van
+           kept cutting/disappearing then returning at speed.
+           Cause: applyHead ran every frame and mutated the live
+           path point-by-point (removeAt(0) in a loop + setAt on
+           line, then casing) - Google rendered those intermediate
+           half-trimmed states, so the line ahead flickered/cut.
+           Fix only this: build the trimmed path once and swap it
+           in atomically with one setPath per polyline, and skip
+           re-applying until the head moved >=3m (invisible lag,
+           far less render churn). Behind-line/headFloor logic
+           above is unchanged. */
+        if (headApplied && drop === 0) {
+          var _ady = (hpPos.lat - headApplied.lat) * 111320;
+          var _adx = (hpPos.lng - headApplied.lng) * 111320 * Math.cos(hpPos.lat * Math.PI / 180);
+          if (Math.hypot(_adx, _ady) < 3) return;
+        }
         var hp = (maps.LatLng) ? new maps.LatLng(hpPos.lat, hpPos.lng) : hpPos;
-        [line, casing].forEach(function (pl) {
-          if (!pl) return;
-          var path = pl.getPath();
-          if (!path || !path.getLength()) return;
-          /* drop passed points (turn: no line stuck behind) */
-          var d = Math.min(drop, Math.max(0, path.getLength() - 2));
-          for (var k = 0; k < d; k++) path.removeAt(0);
-          if (headIn || d > 0) path.setAt(0, hp); else path.insertAt(0, hp);
-        });
+        var refPath = ref.getPath();
+        var d = Math.min(drop, Math.max(0, refPath.getLength() - 2));
+        var start = d > 0 ? d + 1 : (headIn ? 1 : 0);
+        if (start > refPath.getLength() - 1) start = refPath.getLength() - 1;
+        var rest = [];
+        for (var k = start; k < refPath.getLength(); k++) rest.push(refPath.getAt(k));
+        var newPath = [hp].concat(rest);
+        [line, casing].forEach(function (pl) { if (pl) pl.setPath(newPath); });
+        headApplied = { lat: hpPos.lat, lng: hpPos.lng };
         headIn = true;
       } catch (e) {}
     }
@@ -1069,7 +1084,7 @@
       }
       var sig = JSON.stringify([pts, stops || [], !!opts.fallback, opts.color || '']);
       if (sig === lastSig) { applyHead(); return; }
-      lastSig = sig; lastPts = pts; lastStopsSig = stopsSig; headIn = false;
+      lastSig = sig; lastPts = pts; lastStopsSig = stopsSig; headIn = false; headApplied = null; /* v10.46 */
       var color = opts.color || '#0a4fc4'; /* v10.39 darker blue, clearer (Jahid) */
       if (pts.length > 1) {
         /* v10.37 Jahid: red/yellow jam must sit ON TOP of the
