@@ -894,8 +894,9 @@
            and the head stuck behind him, growing at speed.
            0.005 keeps a small anti-steal guard, head stays AT van. */
         var score = d + (cum + segLen * tt) * 0.005;
+        var progVal = cum + segLen * tt; /* v10.49 prog was overstated by segLen: long highway segment falsely tripped the >300 guard, drop stayed 0, passed point stayed behind van */
         cum += segLen;
-        if (!best || score < best.score) best = { d: d, score: score, seg: i, t: tt, prog: cum + segLen * tt,
+        if (!best || score < best.score) best = { d: d, score: score, seg: i, t: tt, prog: progVal,
           pt: { lat: a.lat + (b.lat - a.lat) * tt, lng: a.lng + (b.lng - a.lng) * tt } };
       }
       return best;
@@ -943,6 +944,24 @@
             if (prF && prF.prog <= 300 && (!pr || prF.prog > pr.prog)) pr = prF;
           }
           if (pr) { drop = pr.seg; if (pr.d < 60) hpPos = pr.pt; }
+          /* v10.49 Jahid 2026-12-25 screenshot 93km/h: good first,
+             then blue line behind van again. Even with prog fixed,
+             a long segment can trip the >300 anti-steal guard
+             (pr=null, drop=0) after the van passes path[1]; that
+             passed point then stays behind the van and the line
+             runs van -> behind point -> ahead. Sweep ONLY points
+             the van has already passed along the route direction
+             (same test as trimBehind); ahead line untouched,
+             lighten caps unchanged. */
+          while (drop + 2 < arr.length) {
+            var _bp = arr[drop + 1], _bn = arr[drop + 2];
+            var _bdy = (headPos.lat - _bp.lat) * 111320;
+            var _bdx = (headPos.lng - _bp.lng) * 111320 * Math.cos(_bp.lat * Math.PI / 180);
+            var _bey = (_bn.lat - _bp.lat) * 111320;
+            var _bex = (_bn.lng - _bp.lng) * 111320 * Math.cos(_bp.lat * Math.PI / 180);
+            if (Math.hypot(_bdx, _bdy) > 5 && (_bdx * _bex + _bdy * _bey) > 0) drop++;
+            else break;
+          }
         }
         var hp = (maps.LatLng) ? new maps.LatLng(hpPos.lat, hpPos.lng) : hpPos;
         [casing, line].forEach(function (pl) {
