@@ -1,6 +1,6 @@
 {
-  "versionCode": 144,
-  "versionName": "10.55",
-  "apkUrl": "https://github.com/JAHID-5243/hk_cosmetics/releases/download/v10.55/hk_cosmetics_v1.apk",
-  "notes": "HK v10.55 Jam line attached to van no cut ahead, hold+arrived+lane+ETA+behind+lighten kept"
+  "versionCode": 145,
+  "versionName": "10.56",
+  "apkUrl": "https://github.com/JAHID-5243/hk_cosmetics/releases/download/v10.56/hk_cosmetics_v1.apk",
+  "notes": "HK v10.56 no line behind van ever Google-like, ahead+hold+arrived+lane+ETA+lighten kept"
 }
