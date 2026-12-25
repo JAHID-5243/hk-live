@@ -627,7 +627,7 @@
     var m = Math.max(1, Math.round(sec / 60));
     return m >= 60 ? Math.floor(m / 60) + 'h ' + (m % 60) + ' min' : m + ' min';
   }
-  function makeJamTime(parent) {
+  function makeJamTime(parent, getCustomerEta) {
     var el = document.createElement('div');
     el.className = 'hk-jam-pill'; parent.appendChild(el);
     var lastAt = 0, lastDest = null, lastOrigin = null, busy = false, deniedUntil = 0;
@@ -645,6 +645,16 @@
     return {
       hide: function () { el.style.display = 'none'; },
       update: function (maps, origin, dest) {
+        /* v10.50 customer page: pill = SAME eta as top text
+           (real+15, cumulative) — was raw OSRM/Google total,
+           so top 1h01 vs pill 37min. Driver page passes no
+           getCustomerEta and keeps real time. */
+        if (typeof getCustomerEta === 'function') {
+          var cm = null; try { cm = getCustomerEta(); } catch (e) {}
+          if (cm != null && cm > 0) show('\uD83D\uDEA6 ~' + hkFmtMin(cm * 60) + ' to go');
+          else el.style.display = 'none';
+          return;
+        }
         if (!origin || !dest || !isFinite(origin.lat) || !isFinite(dest.lat)) {
           el.style.display = 'none'; return;
         }
@@ -1584,7 +1594,7 @@
     var googleMovedByUser = false;
     var dot = null, dotTimer = null, speedPill = null, searchEl = null;
     var routeDrawer = null, pendingRoute = null, layersCtl = null;
-    var jamTime = fleetMode ? null : makeJamTime(container); /* v10.36 jam minutes */
+    var jamTime = fleetMode ? null : makeJamTime(container, opts.getCustomerEta); /* v10.36 jam minutes */
     var searchHi = null, searchPlace = null; /* v7.6 ring only, no pin */
     /* v10.30 search route line (attach): parent empty-route
        updates must not erase it; a real delivery/nav route wins. */
