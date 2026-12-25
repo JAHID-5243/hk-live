@@ -874,6 +874,7 @@
   function makeRouteDrawer(maps, gmap) {
     var line = null, casing = null, stopMarkers = [], lastSig = '', lastPts = null, lastStopsSig = ''; /* v10.33 */
     var headPos = null, headIn = false, headAt = 0, headFloor = null, headApplied = null; /* v10.46 */ /* v10.45 furthest van progress: line never behind it */
+    var emptySince = 0; /* v10.54 empty route (weak signal/replan) holds last line */
     /* v10.26 line head = smoothed van pos, updated every frame:
        line never torn/behind/side of the van. */
     /* v10.38 Jahid: blue line ran BESIDE/above the green traffic
@@ -969,7 +970,7 @@
             var _bdx = (headPos.lng - _bp.lng) * 111320 * Math.cos(_bp.lat * Math.PI / 180);
             var _bey = (_bn.lat - _bp.lat) * 111320;
             var _bex = (_bn.lng - _bp.lng) * 111320 * Math.cos(_bp.lat * Math.PI / 180);
-            if (Math.hypot(_bdx, _bdy) > 5 && (_bdx * _bex + _bdy * _bey) > 0) drop++;
+            if (Math.hypot(_bdx, _bdy) > 5 && Math.hypot(_bdx, _bdy) <= 350 && (_bdx * _bex + _bdy * _bey) > 0) drop++; /* v10.54 GPS jump far ahead must not sweep the whole line away */
             else break;
           }
         }
@@ -1055,6 +1056,29 @@
     function update(route, stops, opts) {
       opts = opts || {};
       var pts = clean(route);
+      /* v10.54 Jahid 2026-12-25: Jam line vanished on weak
+         signal / GPS jump, Google line never does. Cause: every
+         700ms tick with an empty/short route (replan _awaitRoad,
+         opposite-road clear, mirror empty, GPS not real) called
+         update([]) and the drawer setMap(null) erased the line
+         until a new route landed. Fix ONLY this: an empty route
+         is NOT an erase while a destination is still active
+         (undone stop) - hold the last drawn line like Google
+         during reroute; with no stop info hold 45s for weak
+         signal. Erase only on explicit opts.clear (reached /
+         delivery ended / customer clearRoute) or all stops done. */
+      if (pts.length <= 1 && !opts.clear && line && lastPts && lastPts.length > 1) {
+        var _activeStop = (stops || []).some(function (q) { return q && !q.done; });
+        var _allDone = !!(stops && stops.length && !_activeStop);
+        if (!_allDone) {
+          if (!emptySince) emptySince = Date.now();
+          if (_activeStop || Date.now() - emptySince < 45000) {
+            line.setMap(gmap); if (casing) casing.setMap(gmap);
+            applyHead(); return; /* last line stays, head still glued */
+          }
+        }
+      }
+      if (pts.length > 1) emptySince = 0;
       /* v10.28: route[0] is raw GPS; smoothed head replaces it.
          Keeping both drew a spur/trail behind the van and the
          changing raw point forced a full path redraw every tick. */
@@ -1069,7 +1093,7 @@
          projection replaces raw-GPS spur, behind points gone */
       if (headPos && pts.length > 1) {
         var _pr = projectOnRoute(pts, headPos);
-        if (_pr) pts = [(_pr.d < 60 ? _pr.pt : headPos)].concat(pts.slice(_pr.seg + 1)); /* v10.39 no behind line, other road too */
+        if (_pr && _pr.prog <= 300 && pts.length - (_pr.seg + 1) >= 1) pts = [(_pr.d < 60 ? _pr.pt : headPos)].concat(pts.slice(_pr.seg + 1)); /* v10.39 no behind line; v10.54 GPS-jump far projection must not truncate line away */
       }
       /* v10.33 line stuck/shake: every 700ms tick trimBehind
          shortened pts, sig changed, whole polyline was redrawn
@@ -1139,7 +1163,7 @@
         else line.setOptions(lineOpts);
         line.setMap(gmap);
         applyHead(); /* v10.32 head glued AFTER both lines exist */
-      } else { if (line) line.setMap(null); if (casing) casing.setMap(null); }
+      } else { if (line) line.setMap(null); if (casing) casing.setMap(null); lastPts = null; lastSig = ''; headFloor = null; emptySince = 0; } /* v10.54 explicit clear only */
       var list = (stops || []).filter(function (q) {
         return q && isFinite(Number(q.lat)) && isFinite(Number(q.lng));
       });
@@ -1907,14 +1931,13 @@
             searchRouteDest = null; searchRoutePts = null; searchRouteSeq++; searchRouteBusy = false;
             if (jamTime) jamTime.hide();
             pendingRoute = { route: [], stops: [], opts: opts };
-            if (routeDrawer) routeDrawer.update([], [], opts);
+            if (routeDrawer) routeDrawer.update([], [], { clear: true }); /* v10.54 reached: explicit erase */
             return;
           }
           if (searchRoutePts && !searchRouteBusy &&
               (hkDistToRouteM(_sv, searchRoutePts, 15) > 15 || /* v10.40 first tick off road, no 800ms wait */
                hkRouteOpposite(_sv, searchPrevPos, searchRoutePts))) { /* v10.43 nose opposite: redraw now */
-            if (routeDrawer) routeDrawer.update([], [], opts); /* old behind line gone this tick */
-            drawSearchRoute(); /* other road / nose direction: line follows fast */
+            drawSearchRoute(); /* v10.54 keep old line until new road line lands, never blank */
           }
           searchPrevPos = { lat: _sv.lat, lng: _sv.lng };
           return;
@@ -2251,7 +2274,7 @@
               { fallback: !!data.fallback });
           } else if (!searchRouteDest2) {
             routeDrawer2.update(data.route, data.stops,
-              { fallback: !!data.fallback });
+              { fallback: !!data.fallback, clear: !!data.clear }); /* v10.54 empty != erase unless parent says ended */
           } else {
             var _cur2 = (data.real !== false && isFinite(Number(data.lat)) && isFinite(Number(data.lng)))
               ? { lat: Number(data.lat), lng: Number(data.lng) } : lastPos;
@@ -2259,12 +2282,11 @@
               /* v10.43 reached searched place: line+pill gone, no leftover behind */
               searchRouteDest2 = null; searchRoutePts2 = null; searchRouteSeq2++; searchRouteBusy2 = false;
               if (jamTime2) jamTime2.hide();
-              routeDrawer2.update([], [], { fallback: false });
+              routeDrawer2.update([], [], { clear: true }); /* v10.54 reached searched place */
             } else if (searchRoutePts2 && !searchRouteBusy2 &&
                 (hkDistToRouteM(_cur2, searchRoutePts2, 15) > 15 || /* v10.40 first tick, no wait */
                  hkRouteOpposite(_cur2, searchPrevPos2, searchRoutePts2))) { /* v10.43 nose opposite: redraw now */
-              routeDrawer2.update([], [], { fallback: false }); /* old behind line gone this tick */
-              drawSearchRoute2(); /* other road / nose direction: line follows fast */
+              drawSearchRoute2(); /* v10.54 keep old line until new road line lands */ /* other road / nose direction: line follows fast */
             } /* else: keep search line, empty update must not erase it */
             searchPrevPos2 = { lat: _cur2.lat, lng: _cur2.lng };
           }
