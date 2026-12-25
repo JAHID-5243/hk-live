@@ -948,9 +948,23 @@
             arr.push({ lat: (typeof q.lat === 'function') ? q.lat() : q.lat,
                        lng: (typeof q.lng === 'function') ? q.lng() : q.lng });
           }
-          var pr = projectOnRoute(arr, headPos);
-          if (pr && pr.prog > 300) pr = null; /* v10.48 stolen far segment: never truncate line away */
-          var vanPr = pr; /* v10.55 line head stays AT van */
+          var prRaw = projectOnRoute(arr, headPos);
+          var pr = prRaw;
+          /* v10.56 Jahid 2026-12-25 17:36 screenshots 92-99km/h:
+             blue line BEHIND van again, to screen edge, Google
+             line never does this. Deadlock: weak signal / GPS
+             jump returns van far past path[1]; seg0 (stale head
+             -> path[1]) is then >300m so prog>300 nulled the
+             projection (drop=0), and the v10.54 sweep cap
+             (<=350m) refused to drop the passed point once it
+             was >350m behind - behind line grew forever.
+             Fix ONLY behind: a projection on the first segments
+             (seg<=2, route start at the van, cannot be a stolen
+             parallel return segment later in the route) is
+             genuine however long seg0 grew, so keep it; the
+             >300 anti-steal guard still applies beyond that. */
+          if (pr && pr.prog > 300 && pr.seg > 2) pr = null; /* v10.48 stolen far segment: never truncate line away */
+          var vanPr = pr; /* v10.55 line head stays AT van, kept */
           if (headFloor) {
             var prF = projectOnRoute(arr, headFloor);
             if (prF && prF.prog <= 300 && (!pr || prF.prog > pr.prog)) pr = prF;
@@ -974,13 +988,33 @@
              the van has already passed along the route direction
              (same test as trimBehind); ahead line untouched,
              lighten caps unchanged. */
+          /* v10.56 behind NEVER, like Google: sweep every
+             consecutive point the van has passed, with NO
+             distance cap (the <=350 cap was the deadlock
+             above). A point is passed when it lies behind the
+             van along the route direction at the van (plane
+             test, curve-proof) or the old segment test. Plane
+             direction only from a genuine near-van projection
+             (prog<=300 or seg<=2), never a stolen far segment,
+             so ahead line can never be swept. Ahead head
+             (v10.55 hpPos=vanPr.pt), hold, lighten unchanged. */
+          var _dirX = 0, _dirY = 0;
+          if (prRaw && (prRaw.prog <= 300 || prRaw.seg <= 2) && arr[prRaw.seg + 1]) {
+            var _da = arr[prRaw.seg], _db = arr[prRaw.seg + 1];
+            _dirY = (_db.lat - _da.lat) * 111320;
+            _dirX = (_db.lng - _da.lng) * 111320 * Math.cos(_da.lat * Math.PI / 180);
+            var _dl = Math.hypot(_dirX, _dirY);
+            if (_dl > 0) { _dirX /= _dl; _dirY /= _dl; } else { _dirX = 0; _dirY = 0; }
+          }
           while (drop + 2 < arr.length) {
             var _bp = arr[drop + 1], _bn = arr[drop + 2];
             var _bdy = (headPos.lat - _bp.lat) * 111320;
             var _bdx = (headPos.lng - _bp.lng) * 111320 * Math.cos(_bp.lat * Math.PI / 180);
             var _bey = (_bn.lat - _bp.lat) * 111320;
             var _bex = (_bn.lng - _bp.lng) * 111320 * Math.cos(_bp.lat * Math.PI / 180);
-            if (Math.hypot(_bdx, _bdy) > 5 && Math.hypot(_bdx, _bdy) <= 350 && (_bdx * _bex + _bdy * _bey) > 0) drop++; /* v10.54 GPS jump far ahead must not sweep the whole line away */
+            var _behindPlane = (_dirX || _dirY) && ((_bp.lng - headPos.lng) * 111320 * Math.cos(headPos.lat * Math.PI / 180) * _dirX +
+              (_bp.lat - headPos.lat) * 111320 * _dirY) < -2;
+            if (Math.hypot(_bdx, _bdy) > 5 && (_behindPlane || (_bdx * _bex + _bdy * _bey) > 0)) drop++;
             else break;
           }
         }
@@ -1001,7 +1035,7 @@
        has already passed (progress along route direction). */
     function trimBehind(pts, head) {
       var guard = 0;
-      while (pts.length > 2 && guard++ < 40) {
+      while (pts.length > 2 && guard++ < 1500) { /* v10.56 was 40: dense points behind after weak signal stayed behind van */
         var a = pts[1], b = pts[2];
         var dy = (head.lat - a.lat) * 111320, dx = (head.lng - a.lng) * 111320 * Math.cos(a.lat * Math.PI / 180);
         var ey = (b.lat - a.lat) * 111320, ex = (b.lng - a.lng) * 111320 * Math.cos(a.lat * Math.PI / 180);
@@ -1103,7 +1137,7 @@
          projection replaces raw-GPS spur, behind points gone */
       if (headPos && pts.length > 1) {
         var _pr = projectOnRoute(pts, headPos);
-        if (_pr && _pr.prog <= 300 && pts.length - (_pr.seg + 1) >= 1) pts = [(_pr.d < 60 ? _pr.pt : headPos)].concat(pts.slice(_pr.seg + 1)); /* v10.39 no behind line; v10.54 GPS-jump far projection must not truncate line away */
+        if (_pr && (_pr.prog <= 300 || _pr.seg <= 2) && pts.length - (_pr.seg + 1) >= 1) pts = [(_pr.d < 60 ? _pr.pt : headPos)].concat(pts.slice(_pr.seg + 1)); /* v10.39 no behind line; v10.56 seg<=2 genuine after GPS jump, behind pts dropped; far stolen segment still guarded */
       }
       /* v10.33 line stuck/shake: every 700ms tick trimBehind
          shortened pts, sig changed, whole polyline was redrawn
