@@ -175,7 +175,7 @@
 </div>
 
 <script src="maplibre-gl.js"></script>
-<script src="hk-traffic.js?v=138"></script>
+<script src="hk-traffic.js?v=139"></script>
 <script>
   /* v2.0 MAP ENGINE (viewer + panel): MapLibre GL bundled locally
      (no CDN), the same engine + look as the driver app since v1.8.
@@ -1283,7 +1283,7 @@
   var savedLang = null;
   try{ savedLang = localStorage.getItem('hk_viewer_lang_v1'); }catch(e){}
   if(savedLang && !STR[savedLang]) savedLang = null;
-  var lastNode = null, lastLang = 'en';
+  var lastNode = null, lastLang = 'en', customerEtaMins = null; /* v10.50 pill=top eta */
   function pickLang(node){
     if(savedLang && STR[savedLang]) return savedLang;
     var l = node && node.lang;
@@ -1917,7 +1917,7 @@
       });
       mapCtls.setLiveOn(followTruck);
     }
-    if(window.HKTraffic) window.__hkTrafficHandle = HKTraffic.attach(map, el.map, { autoOpen: true, getLive: function(){ return lastTruckPos ? { lat:lastTruckPos.lat, lng:lastTruckPos.lng, heading:truckHeading, speed:(lastNode&&lastNode.speedKmh), van:{photo:(lastNode&&lastNode.photo)||'',car:(lastNode&&lastNode.carNumber)||''} } : null; /* v10.9 customer jam van photo */ } });
+    if(window.HKTraffic) window.__hkTrafficHandle = HKTraffic.attach(map, el.map, { autoOpen: true, getCustomerEta: function(){ return customerEtaMins; }, getLive: function(){ return lastTruckPos ? { lat:lastTruckPos.lat, lng:lastTruckPos.lng, heading:truckHeading, speed:(lastNode&&lastNode.speedKmh), van:{photo:(lastNode&&lastNode.photo)||'',car:(lastNode&&lastNode.carNumber)||''} } : null; /* v10.9 customer jam van photo */ } });
     var hkResumeTimer = null;
     map.hkOnGesture = function(evName){
       /* ANY hand drag/pinch/rotate/pitch: follow OFF until the
@@ -2225,6 +2225,7 @@
       }
       el.dist.textContent = (dMeters != null) ? fmtT(S.distLine, { d: fmtDist(dMeters) }) : '';
       var etaLive = (ms === 'stale' || ms === 'liveoff') ? null : liveEtaMins(node, dMeters);
+      customerEtaMins = etaLive;
       el.eta.textContent = (etaLive != null) ? fmtEta(S, etaLive) : '';
       el.left.textContent = '';
     } else if(typeof node.nextLat === 'number' && typeof node.nextLng === 'number' &&
@@ -2243,9 +2244,10 @@
         speedKmh: node.speedKmh,
         etaMins: (typeof node.etaMins === 'number') ? node.etaMins : node.etaMin
       }, mMeters);
+      customerEtaMins = (ms !== 'stale' && ms !== 'liveoff') ? mEta : null;
       el.eta.textContent = (ms !== 'stale' && ms !== 'liveoff' && mEta != null) ? fmtEta(S, mEta) : '';
       el.left.textContent = (typeof node.remaining === 'number') ? fmtT(S.meLeft, { n: node.remaining }) : '';
-    } else { el.sub.textContent = ''; el.eta.textContent = ''; el.dist.textContent = ''; el.left.textContent = ''; }
+    } else { customerEtaMins = null; el.sub.textContent = ''; el.eta.textContent = ''; el.dist.textContent = ''; el.left.textContent = ''; }
     if(typeof dLat !== 'number' || typeof dLng !== 'number'){ el.map.style.display = 'none'; return; }
     ensureMap();
     if(!map) return;
