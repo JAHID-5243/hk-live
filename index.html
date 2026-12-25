@@ -175,7 +175,7 @@
 </div>
 
 <script src="maplibre-gl.js"></script>
-<script src="hk-traffic.js?v=139"></script>
+<script src="hk-traffic.js?v=140"></script>
 <script>
   /* v2.0 MAP ENGINE (viewer + panel): MapLibre GL bundled locally
      (no CDN), the same engine + look as the driver app since v1.8.
@@ -1412,9 +1412,22 @@
     var ahead = (node && typeof node.ahead === 'number' && node.ahead > 0) ? node.ahead : 0;
     var floor = ahead * 5;
     if(typeof dMeters === 'number' && dMeters >= 0) floor += Math.ceil(dMeters / 1000);
-    /* v3.6: customer ETA always shows real time + 15 minutes
-       extra (Jahid: 50 min real -> customer sees 1h05). */
+    /* v3.6: customer ETA shows real time + 15 minutes extra
+       (Jahid: 50 min real -> customer sees 1h05).
+       v10.51 (Jahid 2026-12-25): FIRST customer (ahead === 0,
+       "Yours is the next delivery") sees REAL time only — no
+       +15, and no 1-min-per-km floor inflating it past the real
+       road time (45.6 km at 80 km/h showed 1h01 top / 37 pill;
+       real is ~37). Top text and map pill both read this same
+       value via customerEtaMins (v10.50), so both show real.
+       Everyone after the first keeps the old rule unchanged:
+       cumulative plan, floor, +15. ahead missing (personal
+       link) also keeps the old rule. */
     var plan = (node && typeof node.etaMins === 'number' && node.etaMins > 0) ? node.etaMins : 0;
+    if(node && node.ahead === 0){
+      if(base == null && !plan) return floor > 0 ? floor : null;
+      return Math.max(base || 0, plan, 1);
+    }
     if(base == null && !plan) return floor > 0 ? floor + 15 : null;
     /* Never undercut cumulative plan (30+20=50 -> sees 65 even moving) */
     return Math.max(base || 0, plan, floor, 1) + 15;
