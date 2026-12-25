@@ -575,7 +575,7 @@
         : { pts: [{ lat: from.lat, lng: from.lng }, { lat: to.lat, lng: to.lng }], fallback: true };
     });
   }
-  function hkDistToRouteM(p, pts) {
+  function hkDistToRouteM(p, pts, limit) { /* v10.48 lighten: early exit */
     /* v10.39 segment distance, not vertex-only: sparse highway
        geometry made off-road detection late (other road, line
        stayed) and false (on road but far from a vertex). */
@@ -588,7 +588,7 @@
       var len2 = ex * ex + ey * ey;
       var tt = len2 ? Math.max(0, Math.min(1, -(ax * ex + ay * ey) / len2)) : 0;
       var d = Math.hypot(ax + ex * tt, ay + ey * tt);
-      if (d < best) best = d;
+      if (d < best) { best = d; if (limit != null && best <= limit) return best; }
     }
     return best;
   }
@@ -902,7 +902,7 @@
     }
     function applyHead() {
       if (!headPos || (!line && !casing)) return;
-      /* v10.47 Jahid 2026-12-24 17:17: Jam line appeared then
+      /* v10.48 Jahid 2026-12-24 17:17: Jam line appeared then
          disappeared, van froze/stopped; free map line ok.
          Cause: v10.46 rebuilt + setPath() the ENTIRE remaining
          route (up to ~4000 pts, both polylines) on every frame /
@@ -931,13 +931,13 @@
         var ref = line || casing, rp = ref.getPath();
         if (rp && rp.getLength() > 1) {
           var arr = [];
-          for (var i = 0; i < Math.min(rp.getLength(), 600); i++) {
+          for (var i = 0; i < Math.min(rp.getLength(), 250); i++) /* v10.48 lighten */ {
             var q = rp.getAt(i);
             arr.push({ lat: (typeof q.lat === 'function') ? q.lat() : q.lat,
                        lng: (typeof q.lng === 'function') ? q.lng() : q.lng });
           }
           var pr = projectOnRoute(arr, headPos);
-          if (pr && pr.prog > 300) pr = null; /* v10.47 stolen far segment: never truncate line away */
+          if (pr && pr.prog > 300) pr = null; /* v10.48 stolen far segment: never truncate line away */
           if (headFloor) {
             var prF = projectOnRoute(arr, headFloor);
             if (prF && prF.prog <= 300 && (!pr || prF.prog > pr.prog)) pr = prF;
@@ -998,7 +998,7 @@
         }
         sm.push(out[out.length - 1]); out = sm;
       }
-      if (out.length >= 3 && out.length <= 1200) { /* v10.41 smooth, not crooked: Chaikin corner-cut, capped 12m, stays on Google road line */
+      if (out.length >= 3 && out.length <= 500) /* v10.48 lighten: chaikin doubles pts x2 */ { /* v10.41 smooth, not crooked: Chaikin corner-cut, capped 12m, stays on Google road line */
         for (var _it = 0; _it < 2; _it++) {
           var _sm = [out[0]];
           for (var _i = 0; _i + 1 < out.length; _i++) {
@@ -1015,8 +1015,8 @@
           out = _sm;
         }
       }
-      if (out.length > 4000) { /* v10.40 full geometry, decimation cut corners = crooked */
-        var step = Math.ceil(out.length / 4000), slim = [];
+      if (out.length > 1500) { /* v10.48 lighten: 1500 pts, street-zoom same */
+        var step = Math.ceil(out.length / 1500), slim = [];
         for (var i = 0; i < out.length; i += step) slim.push(out[i]);
         if (slim[slim.length - 1] !== out[out.length - 1]) slim.push(out[out.length - 1]);
         out = slim;
@@ -1061,9 +1061,9 @@
         if (_endD < 30) {
           var _same = true, _step = Math.max(1, Math.floor(pts.length / 24));
           for (var _ci = 0; _ci < pts.length; _ci += _step) {
-            if (hkDistToRouteM(pts[_ci], lastPts) > 6) { _same = false; break; } /* v10.38 was 18m: old line kept beside green line */
+            if (hkDistToRouteM(pts[_ci], lastPts, 6) > 6) { _same = false; break; } /* v10.38 was 18m: old line kept beside green line */
           }
-          if (_same && hkDistToRouteM(pts[pts.length - 1], lastPts) > 6) _same = false;
+          if (_same && hkDistToRouteM(pts[pts.length - 1], lastPts, 6) > 6) _same = false;
           if (_same) { /* v10.43 reversed new line must not keep old behind line */
             var _dir = function (q) {
               for (var _di = 1; _di < q.length; _di++) {
@@ -1882,7 +1882,7 @@
             return;
           }
           if (searchRoutePts && !searchRouteBusy &&
-              (hkDistToRouteM(_sv, searchRoutePts) > 15 || /* v10.40 first tick off road, no 800ms wait */
+              (hkDistToRouteM(_sv, searchRoutePts, 15) > 15 || /* v10.40 first tick off road, no 800ms wait */
                hkRouteOpposite(_sv, searchPrevPos, searchRoutePts))) { /* v10.43 nose opposite: redraw now */
             if (routeDrawer) routeDrawer.update([], [], opts); /* old behind line gone this tick */
             drawSearchRoute(); /* other road / nose direction: line follows fast */
@@ -2232,7 +2232,7 @@
               if (jamTime2) jamTime2.hide();
               routeDrawer2.update([], [], { fallback: false });
             } else if (searchRoutePts2 && !searchRouteBusy2 &&
-                (hkDistToRouteM(_cur2, searchRoutePts2) > 15 || /* v10.40 first tick, no wait */
+                (hkDistToRouteM(_cur2, searchRoutePts2, 15) > 15 || /* v10.40 first tick, no wait */
                  hkRouteOpposite(_cur2, searchPrevPos2, searchRoutePts2))) { /* v10.43 nose opposite: redraw now */
               routeDrawer2.update([], [], { fallback: false }); /* old behind line gone this tick */
               drawSearchRoute2(); /* other road / nose direction: line follows fast */
