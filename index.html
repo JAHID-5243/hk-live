@@ -175,7 +175,7 @@
 </div>
 
 <script src="maplibre-gl.js"></script>
-<script src="hk-traffic.js?v=142"></script>
+<script src="hk-traffic.js?v=143"></script>
 <script>
   /* v2.0 MAP ENGINE (viewer + panel): MapLibre GL bundled locally
      (no CDN), the same engine + look as the driver app since v1.8.
@@ -2030,7 +2030,7 @@
     if(routeLine && map){ try{ map.removeLayer(routeLine); }catch(e){} }
     routeLine = null; routeAnchor = null; routeDestKey = null; routeCoords = null;
     if(window.__hkTrafficHandle && window.__hkTrafficHandle.setRoute)
-      window.__hkTrafficHandle.setRoute([], [], {});
+      window.__hkTrafficHandle.setRoute([], [], { clear: true }); /* v10.54 delivery ended: explicit erase */
     el.curRoad.textContent = ''; el.via.textContent = '';
   }
   function viaRoadOf(j){
