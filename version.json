@@ -1,6 +1,6 @@
 {
-  "versionCode": 140,
-  "versionName": "10.51",
-  "apkUrl": "https://github.com/JAHID-5243/hk_cosmetics/releases/download/v10.51/hk_cosmetics_v1.apk",
-  "notes": "HK v10.51 first customer real ETA no +15, others unchanged, behind+lighten kept"
+  "versionCode": 141,
+  "versionName": "10.52",
+  "apkUrl": "https://github.com/JAHID-5243/hk_cosmetics/releases/download/v10.52/hk_cosmetics_v1.apk",
+  "notes": "HK v10.52 lane change line stays, ETA+behind+lighten kept"
 }
