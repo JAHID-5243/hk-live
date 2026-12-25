@@ -950,11 +950,21 @@
           }
           var pr = projectOnRoute(arr, headPos);
           if (pr && pr.prog > 300) pr = null; /* v10.48 stolen far segment: never truncate line away */
+          var vanPr = pr; /* v10.55 line head stays AT van */
           if (headFloor) {
             var prF = projectOnRoute(arr, headFloor);
             if (prF && prF.prog <= 300 && (!pr || prF.prog > pr.prog)) pr = prF;
           }
-          if (pr) { drop = pr.seg; if (pr.d < 60) hpPos = pr.pt; }
+          /* v10.55 Jahid screenshot: blue line cut just ahead of
+             van, gap van->line start. Cause: headFloor (trimmed
+             route head, can sit ahead of van) replaced pr, and
+             hpPos=pr.pt put line head at that ahead point.
+             Fix ONLY this: headFloor may still decide how many
+             passed points to drop (no behind line), but the
+             drawn head point is always the VAN projection
+             (or raw van pos), so line is attached to van with
+             no gap ahead. Behind/lighten/hold logic unchanged. */
+          if (pr) { drop = pr.seg; if (vanPr && vanPr.d < 60) hpPos = vanPr.pt; }
           /* v10.49 Jahid 2026-12-25 screenshot 93km/h: good first,
              then blue line behind van again. Even with prog fixed,
              a long segment can trip the >300 anti-steal guard
