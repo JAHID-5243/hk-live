@@ -1,6 +1,6 @@
 {
-  "versionCode": 145,
-  "versionName": "10.56",
-  "apkUrl": "https://github.com/JAHID-5243/hk_cosmetics/releases/download/v10.56/hk_cosmetics_v1.apk",
-  "notes": "HK v10.56 no line behind van ever Google-like, ahead+hold+arrived+lane+ETA+lighten kept"
+  "versionCode": 146,
+  "versionName": "10.57",
+  "apkUrl": "https://github.com/JAHID-5243/hk_cosmetics/releases/download/v10.57/hk_cosmetics_v1.apk",
+  "notes": "HK v10.57 update banner loop fix, v10.56 no line behind van ever Google-like, ahead+hold+arrived+lane+ETA+lighten kept"
 }
