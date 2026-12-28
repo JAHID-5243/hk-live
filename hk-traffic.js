@@ -872,11 +872,11 @@
   }
 
   /* v10.36 Jahid: jam area shows red but not HOW MANY minutes.
-     TrafficLayer has no duration data. Ask Google Directions
-     with live traffic (duration_in_traffic vs normal duration
+     TrafficLayer has no duration data. Ask Google Routes API
+     with live traffic (duration vs staticDuration
      = jam delay minutes) for van -> next stop, throttled hard
      (2 min / dest change / 500m move) for data+billing. If
-     Directions is unavailable (API not enabled), fall back to
+     Routes API is unavailable (API not enabled), fall back to
      free OSRM total minutes, labelled approx - never fake jam. */
   function hkFmtMin(sec) {
     var m = Math.max(1, Math.round(sec / 60));
@@ -884,12 +884,17 @@
       ml:['മണിക്കൂർ','മിനിറ്റ്'], zh:['小时','分钟'] }[TT_LANG] || [' hr','min'];
     return m >= 60 ? Math.floor(m / 60) + U[0] + ' ' + (m % 60) + ' ' + U[1] : m + ' ' + U[1];
   }
+  /* Routes API duration strings look like "3720s" (may be fractional). */
+  function hkParseDur(v) {
+    var n = parseFloat(String(v == null ? '' : v).replace(/s$/, ''));
+    return isFinite(n) && n > 0 ? n : 0;
+  }
   function makeJamTime(parent, getCustomerEta, onTraffic) {
     var el = document.createElement('div');
     el.className = 'hk-jam-pill'; parent.appendChild(el);
     /* ETA fix 2026-12-28: badge + alternate pills = Google
-       traffic time (duration_in_traffic), like Google Maps.
-       Quota guard: ONE Directions request (alternatives in the
+       traffic time (Routes API duration), like Google Maps.
+       Quota guard: ONE computeRoutes request (alternatives in the
        same request) on route start / dest change / reroute /
        alternate tap (force), then refresh at most every 4 min.
        NEVER per GPS tick, never on mere movement. Cache key =
@@ -938,47 +943,62 @@
         busy = true; lastAt = now; var myJamSeq = ++jamSeq;
         setTimeout(function () { busy = false; }, 12000);
         lastDest = { lat: dest.lat, lng: dest.lng };
-        if (maps && maps.DirectionsService && now >= deniedUntil) {
-          try {
-            new maps.DirectionsService().route({
-              origin: origin, destination: dest,
-              travelMode: (maps.TravelMode && maps.TravelMode.DRIVING) || 'DRIVING',
-              provideRouteAlternatives: true, /* alt pills traffic mins, same request */
-              drivingOptions: { departureTime: new Date(),
-                trafficModel: (maps.TrafficModel && maps.TrafficModel.BEST_GUESS) || 'bestguess' }
-            }, function (res, status) {
-              if (myJamSeq !== jamSeq) return;
-              var legs = ((res && res.routes) || []).map(function (r) {
-                return r && r.legs && r.legs[0];
-              }).filter(function (l) { return l && l.duration_in_traffic; });
-              if (status === 'OK' && legs.length) {
-                busy = false;
-                legs.sort(function (a, b) {
-                  return a.duration_in_traffic.value - b.duration_in_traffic.value;
-                });
-                var total = legs[0].duration_in_traffic.value;
-                var normal = legs[0].duration ? legs[0].duration.value : total;
-                var delay = Math.max(0, Math.round((total - normal) / 60));
-                var text = delay >= 2
-                  ? tt('jamPlus', { d: delay, t: hkFmtMin(total) })
-                  : tt('noJam', { t: hkFmtMin(total) });
-                var altMins = legs.slice(1).map(function (l) {
-                  return Math.max(1, Math.round(l.duration_in_traffic.value / 60));
-                });
-                cache[cacheKey(origin, dest)] = { at: Date.now(), text: text, altMins: altMins };
-                show(text);
-                if (typeof onTraffic === 'function') {
-                  try { onTraffic(altMins); } catch (e) {}
-                }
-              } else {
-                /* quota / API off / zero results: back off, honest fallback */
-                deniedUntil = Date.now() + (status === 'ZERO_RESULTS' ? 300000 : 600000);
-                if (typeof onTraffic === 'function') { try { onTraffic(null); } catch (e) {} }
-                osrmTotal(origin, dest, myJamSeq);
+        if (now >= deniedUntil && keyReady()) {
+          /* Routes API computeRoutes (legacy Directions API cannot
+             be enabled on this project). One request returns main +
+             alternatives, traffic-aware. duration = with traffic,
+             staticDuration = free-flow; delay = difference. */
+          var rbody = {
+            origin: { location: { latLng: { latitude: origin.lat, longitude: origin.lng } } },
+            destination: { location: { latLng: { latitude: dest.lat, longitude: dest.lng } } },
+            travelMode: 'DRIVE',
+            routingPreference: 'TRAFFIC_AWARE',
+            computeAlternativeRoutes: true,
+            departureTime: new Date().toISOString(),
+            units: 'METRIC'
+          };
+          hkFetchJson('https://routes.googleapis.com/directions/v2:computeRoutes', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json',
+              'X-Goog-Api-Key': GOOGLE_MAPS_KEY,
+              'X-Goog-FieldMask': 'routes.duration,routes.staticDuration,routes.distanceMeters' },
+            body: JSON.stringify(rbody)
+          }, 8000).then(function (j) {
+            if (myJamSeq !== jamSeq) return;
+            var routes = ((j && j.routes) || []).map(function (r) {
+              return { total: hkParseDur(r && r.duration),
+                       normal: hkParseDur(r && r.staticDuration) };
+            }).filter(function (r) { return r.total > 0; });
+            if (routes.length) {
+              busy = false;
+              routes.sort(function (a, b) { return a.total - b.total; });
+              var total = routes[0].total;
+              var normal = routes[0].normal > 0 ? routes[0].normal : total;
+              var delay = Math.max(0, Math.round((total - normal) / 60));
+              var text = delay >= 2
+                ? tt('jamPlus', { d: delay, t: hkFmtMin(total) })
+                : tt('noJam', { t: hkFmtMin(total) });
+              var altMins = routes.slice(1).map(function (r) {
+                return Math.max(1, Math.round(r.total / 60));
+              });
+              cache[cacheKey(origin, dest)] = { at: Date.now(), text: text, altMins: altMins };
+              show(text);
+              if (typeof onTraffic === 'function') {
+                try { onTraffic(altMins); } catch (e) {}
               }
-            });
-            return;
-          } catch (e) { deniedUntil = now + 600000; }
+            } else {
+              deniedUntil = Date.now() + 300000;
+              if (typeof onTraffic === 'function') { try { onTraffic(null); } catch (e) {} }
+              osrmTotal(origin, dest, myJamSeq);
+            }
+          }).catch(function () {
+            if (myJamSeq !== jamSeq) return;
+            /* quota / API off / key restriction: back off, honest fallback */
+            deniedUntil = Date.now() + 600000;
+            if (typeof onTraffic === 'function') { try { onTraffic(null); } catch (e) {} }
+            osrmTotal(origin, dest, myJamSeq);
+          });
+          return;
         }
         osrmTotal(origin, dest, myJamSeq);
       }
@@ -2137,14 +2157,14 @@
       /* v10.33 raw GPS head overwrote smoothed head = line shake; follower frame owns head */
       if(turnZoom && !fleetMode) turnZoom.update(opts.getTurnDist ? opts.getTurnDist() : (pendingRoute && pendingRoute.opts ? pendingRoute.opts.turnDistM : null));
       if (jamTime) { /* v10.36 jam minutes to next stop */
-        var _hk = searchRouteDest || null;
-        if (!_hk && pendingRoute && pendingRoute.stops) {
+        var _jd = searchRouteDest || null;
+        if (!_jd && pendingRoute && pendingRoute.stops) {
           for (var _ji = 0; _ji < pendingRoute.stops.length; _ji++)
-            if (!pendingRoute.stops[_ji].done) { _hk = pendingRoute.stops[_ji]; break; }
+            if (!pendingRoute.stops[_ji].done) { _jd = pendingRoute.stops[_ji]; break; }
         }
-        if (!_hk && pendingRoute && pendingRoute.route && pendingRoute.route.length > 1)
-          _hk = pendingRoute.route[pendingRoute.route.length - 1];
-        jamTime.update(googleMapsRef, view, _hk);
+        if (!_jd && pendingRoute && pendingRoute.route && pendingRoute.route.length > 1)
+          _jd = pendingRoute.route[pendingRoute.route.length - 1];
+        jamTime.update(googleMapsRef, view, _jd);
       }
       if (dot) {
         if (!follow) { dot.setPosition({ lat: view.lat, lng: view.lng }); dot.setHeading(view.heading); }
@@ -2780,16 +2800,16 @@
                message's fix: lastPos here is still the previous
                tick (or the Dubai default on the first tick), so
                the pill quoted minutes from the wrong place. */
-            var _hk2 = searchRouteDest2 || null;
-            if (!_hk2 && data.stops) for (var _j2 = 0; _j2 < data.stops.length; _j2++)
-              if (!data.stops[_j2].done) { _hk2 = data.stops[_j2]; break; }
-            if (!_hk2 && data.route && data.route.length > 1) _hk2 = data.route[data.route.length - 1];
+            var _jd2 = searchRouteDest2 || null;
+            if (!_jd2 && data.stops) for (var _j2 = 0; _j2 < data.stops.length; _j2++)
+              if (!data.stops[_j2].done) { _jd2 = data.stops[_j2]; break; }
+            if (!_jd2 && data.route && data.route.length > 1) _jd2 = data.route[data.route.length - 1];
             var _origin2 = (data.real !== false && isFinite(Number(data.lat)) && isFinite(Number(data.lng)))
               ? { lat: Number(data.lat), lng: Number(data.lng) }
               : (gotRealFix2 ? lastPos : null);
             var _etaForce2 = !!(data.etaForce && data.etaForce !== window.__hkEtaForce2);
             if (data.etaForce) window.__hkEtaForce2 = data.etaForce;
-            if (_origin2) jamTime2.update(maps, _origin2, _hk2, _etaForce2);
+            if (_origin2) jamTime2.update(maps, _origin2, _jd2, _etaForce2);
           }
           if (data.route && data.route.length > 1) {
             /* real delivery/nav route replaces the search line */
