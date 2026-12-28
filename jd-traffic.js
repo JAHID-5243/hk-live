@@ -18,8 +18,8 @@
     en: { searchPh:'Search a place…', search:'Search', searching:'🔍 Searching…',
       noPlace:'No place found — try shop name + area, e.g. Al Manhal Abu Dhabi',
       searchOffline:'Search needs internet — tap map to drop a pin.',
-      openingLink:'Opening this link in JD…',
-      pasteLink:'Paste this link in the JD app search — the pin falls there.',
+      openingLink:'Opening this link in HK…',
+      pasteLink:'Paste this link in the HK app search — the pin falls there.',
       mapType:'Map type', mapDefault:'🗺️ Default', mapSatellite:'🛰️ Satellite',
       mapTerrain:'⛰️ Terrain', mapTraffic:'🚦 Traffic', mapStreetView:'🧍 Street View',
       mapBuildings:'🏢 Raised buildings', streetViewNone:'No Street View photo near here.',
@@ -37,8 +37,8 @@
     ar: { searchPh:'ابحث عن مكان…', search:'بحث', searching:'🔍 جارٍ البحث…',
       noPlace:'لم يُعثر على مكان — جرّب اسم المحل + المنطقة',
       searchOffline:'البحث يحتاج إلى الإنترنت — اضغط على الخريطة لوضع دبوس.',
-      openingLink:'جارٍ فتح هذا الرابط في JD…',
-      pasteLink:'الصق هذا الرابط في بحث تطبيق JD — سيقع الدبوس هناك.',
+      openingLink:'جارٍ فتح هذا الرابط في HK…',
+      pasteLink:'الصق هذا الرابط في بحث تطبيق HK — سيقع الدبوس هناك.',
       mapType:'نوع الخريطة', mapDefault:'🗺️ افتراضي', mapSatellite:'🛰️ قمر صناعي',
       mapTerrain:'⛰️ تضاريس', mapTraffic:'🚦 حركة المرور', mapStreetView:'🧍 عرض الشارع',
       mapBuildings:'🏢 مبانٍ مرتفعة', streetViewNone:'لا توجد صورة عرض شارع قرب هنا.',
@@ -56,8 +56,8 @@
     bn: { searchPh:'জায়গা খুঁজুন…', search:'খুঁজুন', searching:'🔍 খোঁজা হচ্ছে…',
       noPlace:'জায়গা পাওয়া যায়নি — দোকানের নাম + এলাকা দিয়ে চেষ্টা করুন',
       searchOffline:'Search-এর জন্য internet লাগবে — map-এ চাপ দিয়ে pin ফেলুন।',
-      openingLink:'এই link JD-তে খোলা হচ্ছে…',
-      pasteLink:'এই link JD app-এর search-এ paste করুন — pin সেখানে পড়বে।',
+      openingLink:'এই link HK-তে খোলা হচ্ছে…',
+      pasteLink:'এই link HK app-এর search-এ paste করুন — pin সেখানে পড়বে।',
       mapType:'Map-এর ধরন', mapDefault:'🗺️ সাধারণ', mapSatellite:'🛰️ স্যাটেলাইট',
       mapTerrain:'⛰️ ভূখণ্ড', mapTraffic:'🚦 ট্রাফিক', mapStreetView:'🧍 Street View দেখুন',
       mapBuildings:'🏢 উঁচু ভবন', streetViewNone:'কাছে Street View ছবি নেই।',
@@ -75,8 +75,8 @@
     hi: { searchPh:'जगह खोजें…', search:'खोजें', searching:'🔍 खोजा जा रहा है…',
       noPlace:'जगह नहीं मिली — दुकान का नाम + इलाका लिखकर कोशिश करें',
       searchOffline:'Search के लिए internet चाहिए — map पर tap करके pin डालें।',
-      openingLink:'यह link JD में खुल रहा है…',
-      pasteLink:'यह link JD app के search में paste करें — pin वहीं गिरेगा।',
+      openingLink:'यह link HK में खुल रहा है…',
+      pasteLink:'यह link HK app के search में paste करें — pin वहीं गिरेगा।',
       mapType:'Map का प्रकार', mapDefault:'🗺️ सामान्य', mapSatellite:'🛰️ सैटेलाइट',
       mapTerrain:'⛰️ भूभाग', mapTraffic:'🚦 ट्रैफ़िक', mapStreetView:'🧍 Street View देखें',
       mapBuildings:'🏢 ऊँची इमारतें', streetViewNone:'पास में Street View photo नहीं है।',
@@ -94,8 +94,8 @@
     ml: { searchPh:'സ്ഥലം തിരയൂ…', search:'തിരയൂ', searching:'🔍 തിരയുന്നു…',
       noPlace:'സ്ഥലം കണ്ടെത്തിയില്ല — കടയുടെ പേരും പ്രദേശവും ചേർത്ത് ശ്രമിക്കൂ',
       searchOffline:'Search-ന് internet വേണം — map-ൽ അമർത്തി pin ഇടൂ.',
-      openingLink:'ഈ link JD-യിൽ തുറക്കുന്നു…',
-      pasteLink:'ഈ link JD app search-ൽ paste ചെയ്യൂ — pin അവിടെ വീഴും.',
+      openingLink:'ഈ link HK-യിൽ തുറക്കുന്നു…',
+      pasteLink:'ഈ link HK app search-ൽ paste ചെയ്യൂ — pin അവിടെ വീഴും.',
       mapType:'Map തരം', mapDefault:'🗺️ സാധാരണ', mapSatellite:'🛰️ സാറ്റലൈറ്റ്',
       mapTerrain:'⛰️ ഭൂപ്രദേശം', mapTraffic:'🚦 ട്രാഫിക്', mapStreetView:'🧍 Street View കാണുക',
       mapBuildings:'🏢 ഉയർന്ന കെട്ടിടങ്ങൾ', streetViewNone:'അടുത്ത് Street View photo ഇല്ല.',
@@ -113,8 +113,8 @@
     zh: { searchPh:'搜索地点…', search:'搜索', searching:'🔍 正在搜索…',
       noPlace:'未找到地点 — 请尝试店名加区域',
       searchOffline:'搜索需要网络 — 点击地图放置图钉。',
-      openingLink:'正在 JD 中打开此链接…',
-      pasteLink:'将此链接粘贴到 JD 应用搜索中 — 图钉会落在那里。',
+      openingLink:'正在 HK 中打开此链接…',
+      pasteLink:'将此链接粘贴到 HK 应用搜索中 — 图钉会落在那里。',
       mapType:'地图类型', mapDefault:'🗺️ 默认', mapSatellite:'🛰️ 卫星',
       mapTerrain:'⛰️ 地形', mapTraffic:'🚦 交通', mapStreetView:'🧍 街景',
       mapBuildings:'🏢 立体建筑', streetViewNone:'附近没有街景照片。',
@@ -403,14 +403,14 @@
   /* HK van marker v7.8: top-down van (nose up), photo badge,
      plate number only. One marker only, smooth glide; nose
      rotates heading-mapHeading, along the road like Google. */
-  var FALLBACK_VAN = '<svg class="hk-van-top" width="48" height="87" viewBox="0 0 42 76" aria-hidden="true"><ellipse cx="21" cy="40" rx="17" ry="34" fill="rgba(15,23,42,.28)"/><rect x="1" y="13" width="6" height="13" rx="2" fill="#1f2937"/><rect x="35" y="13" width="6" height="13" rx="2" fill="#1f2937"/><rect x="1" y="51" width="6" height="13" rx="2" fill="#1f2937"/><rect x="35" y="51" width="6" height="13" rx="2" fill="#1f2937"/><rect x="5" y="3" width="32" height="70" rx="9" fill="#ffffff" stroke="#173a35" stroke-width="2"/><path d="M9 18 Q21 8 33 18 L32 27 L10 27 Z" fill="#263746"/><rect x="8" y="29" width="4" height="18" rx="2" fill="#9fc3cf"/><rect x="30" y="29" width="4" height="18" rx="2" fill="#9fc3cf"/><rect x="10" y="62" width="22" height="6" rx="2" fill="#9fc3cf"/><circle cx="11" cy="7" r="2.4" fill="#ffe58a"/><circle cx="31" cy="7" r="2.4" fill="#ffe58a"/><rect x="8" y="50" width="26" height="4" fill="#0b5fa5"/><text x="21" y="45" font-size="12" font-weight="900" fill="#0b5fa5" text-anchor="middle">JD</text></svg>';
+  var FALLBACK_VAN = '<svg class="hk-van-top" width="48" height="87" viewBox="0 0 42 76" aria-hidden="true"><ellipse cx="21" cy="40" rx="17" ry="34" fill="rgba(15,23,42,.28)"/><rect x="1" y="13" width="6" height="13" rx="2" fill="#1f2937"/><rect x="35" y="13" width="6" height="13" rx="2" fill="#1f2937"/><rect x="1" y="51" width="6" height="13" rx="2" fill="#1f2937"/><rect x="35" y="51" width="6" height="13" rx="2" fill="#1f2937"/><rect x="5" y="3" width="32" height="70" rx="9" fill="#ffffff" stroke="#173a35" stroke-width="2"/><path d="M9 18 Q21 8 33 18 L32 27 L10 27 Z" fill="#263746"/><rect x="8" y="29" width="4" height="18" rx="2" fill="#9fc3cf"/><rect x="30" y="29" width="4" height="18" rx="2" fill="#9fc3cf"/><rect x="10" y="62" width="22" height="6" rx="2" fill="#9fc3cf"/><circle cx="11" cy="7" r="2.4" fill="#ffe58a"/><circle cx="31" cy="7" r="2.4" fill="#ffe58a"/><rect x="8" y="50" width="26" height="4" fill="#0b5fa5"/><text x="21" y="45" font-size="12" font-weight="900" fill="#0b5fa5" text-anchor="middle">HK</text></svg>';
   function escA(v){return String(v==null?'':v).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/'/g,'&#39;');}
   function safeImgSrc(v){v=String(v||'');return /^(data:image\/|https:\/\/)/.test(v)?v:'';}
   function vanHtml(van){
     van=van||{};var src=safeImgSrc(van.src),photo=safeImgSrc(van.photo),car=String(van.car||'').slice(0,40);
     var nm=String(van.name||'').slice(0,40);
-    var mk=String(van.mark||'JD').replace(/[^A-Za-z0-9]/g,'').slice(0,2).toUpperCase(); if(mk==='HK'||!mk)mk='JD';
-    return '<div class="hk-van-wrap"'+(van.offline?' style="opacity:.82;filter:grayscale(1)"':'')+'>'+FALLBACK_VAN.replace('>JD<','>'+mk+'<')+
+    var mk=String(van.mark||'HK').replace(/[^A-Za-z0-9]/g,'').slice(0,2).toUpperCase(); if(mk==='HK'||!mk)mk='HK';
+    return '<div class="hk-van-wrap"'+(van.offline?' style="opacity:.82;filter:grayscale(1)"':'')+'>'+FALLBACK_VAN.replace('>HK<','>'+mk+'<')+
       (nm?'<span class="hk-van-name"'+(van.offline?' style="background:#5b6570"':'')+'>'+escA(nm)+(van.offline?' ⚫':'')+'</span>':'')+
       (photo?'<img class="hk-van-photo" src="'+escA(photo)+'" alt="">':'')+
       (car?'<span class="hk-van-plate">'+escA(car)+'</span>':'')+'</div>';
@@ -517,12 +517,12 @@
     return fetch(url,opts).then(function(r){done();
         if(!r.ok)throw new Error('http');return r.json();},
       function(e){done();throw e;});}
-  function hkRecentPlaces(){try{var a=JSON.parse(localStorage.getItem('jd_recent_places')||'[]');
+  function hkRecentPlaces(){try{var a=JSON.parse(localStorage.getItem('hk_recent_places')||'[]');
     return (Array.isArray(a)?a:[]).filter(function(x){return x&&x.name&&isFinite(Number(x.lat))&&isFinite(Number(x.lng));});}catch(e){return[];}}
   function hkSaveRecentPlace(p){if(!p||!isFinite(p.lat)||!isFinite(p.lng))return;
     try{var a=hkRecentPlaces().filter(function(x){return hkNorm(x.name)!==hkNorm(p.name);});
       a.unshift({name:p.name,sub:p.sub||'',lat:p.lat,lng:p.lng,recent:1});
-      localStorage.setItem('jd_recent_places',JSON.stringify(a.slice(0,8)));}catch(e){}}
+      localStorage.setItem('hk_recent_places',JSON.stringify(a.slice(0,8)));}catch(e){}}
   /* v8.4 shared customer places in Google search + star markers.
      Enabled only on driver standalone + GM/warehouse panels
      (opts.sharedPlaces) — never on the customer viewer. */
@@ -531,7 +531,7 @@
     if(!HK_SHARED_ON || typeof fetch!=='function') return;
     if(Date.now()-HK_SHARED_AT<60000 && HK_SHARED_CACHE.length) return;
     HK_SHARED_AT=Date.now();
-    fetch('https://hk-cosmetics-live-default-rtdb.firebaseio.com/live/jd-shared-places-v1.json',
+    fetch('https://hk-cosmetics-live-default-rtdb.firebaseio.com/live/hk-shared-places-v1.json',
       { signal: (typeof AbortSignal!=='undefined' && AbortSignal.timeout) ? AbortSignal.timeout(10000) : undefined })
       .then(function(r){return r.ok?r.json():null;})
       .then(function(j){ if(!j||typeof j!=='object') return; /* transient HTTP error: keep last good shared places, never wipe cache */
@@ -542,14 +542,14 @@
             list.push({id:k,name:String(o.name).slice(0,80),lat:Number(o.lat),lng:Number(o.lng),
               savedByName:String(o.savedByName||'').slice(0,40)});});
         HK_SHARED_CACHE=list;
-        try{localStorage.setItem('jd_shared_places_v1',JSON.stringify(list));}catch(e){}
+        try{localStorage.setItem('hk_shared_places_v1',JSON.stringify(list));}catch(e){}
         hkSharedDrawAll();
       }).catch(function(){
-        try{var _sc=JSON.parse(localStorage.getItem('jd_shared_places_v1')||'[]');
+        try{var _sc=JSON.parse(localStorage.getItem('hk_shared_places_v1')||'[]');
           HK_SHARED_CACHE=Array.isArray(_sc)?_sc.filter(function(pl){return pl&&pl.name&&isFinite(Number(pl.lat))&&isFinite(Number(pl.lng))&&Number(pl.lat)>22.4&&Number(pl.lat)<26.6&&Number(pl.lng)>51&&Number(pl.lng)<56.6;}).map(function(pl){pl.lat=Number(pl.lat);pl.lng=Number(pl.lng);pl.name=String(pl.name).slice(0,80);return pl;}):[];}catch(e){}
       });
   }
-  try{HK_SHARED_CACHE=JSON.parse(localStorage.getItem('jd_shared_places_v1')||'[]');
+  try{HK_SHARED_CACHE=JSON.parse(localStorage.getItem('hk_shared_places_v1')||'[]');
       if(!Array.isArray(HK_SHARED_CACHE))HK_SHARED_CACHE=[];}catch(e){HK_SHARED_CACHE=[];}
   HK_SHARED_CACHE=HK_SHARED_CACHE.filter(function(pl){return pl&&pl.name&&isFinite(Number(pl.lat))&&isFinite(Number(pl.lng))&&Number(pl.lat)>22.4&&Number(pl.lat)<26.6&&Number(pl.lng)>51&&Number(pl.lng)<56.6;})
     .map(function(pl){pl.lat=Number(pl.lat);pl.lng=Number(pl.lng);pl.name=String(pl.name).slice(0,80);return pl;});
@@ -2137,14 +2137,14 @@
       /* v10.33 raw GPS head overwrote smoothed head = line shake; follower frame owns head */
       if(turnZoom && !fleetMode) turnZoom.update(opts.getTurnDist ? opts.getTurnDist() : (pendingRoute && pendingRoute.opts ? pendingRoute.opts.turnDistM : null));
       if (jamTime) { /* v10.36 jam minutes to next stop */
-        var _jd = searchRouteDest || null;
-        if (!_jd && pendingRoute && pendingRoute.stops) {
+        var _hk = searchRouteDest || null;
+        if (!_hk && pendingRoute && pendingRoute.stops) {
           for (var _ji = 0; _ji < pendingRoute.stops.length; _ji++)
-            if (!pendingRoute.stops[_ji].done) { _jd = pendingRoute.stops[_ji]; break; }
+            if (!pendingRoute.stops[_ji].done) { _hk = pendingRoute.stops[_ji]; break; }
         }
-        if (!_jd && pendingRoute && pendingRoute.route && pendingRoute.route.length > 1)
-          _jd = pendingRoute.route[pendingRoute.route.length - 1];
-        jamTime.update(googleMapsRef, view, _jd);
+        if (!_hk && pendingRoute && pendingRoute.route && pendingRoute.route.length > 1)
+          _hk = pendingRoute.route[pendingRoute.route.length - 1];
+        jamTime.update(googleMapsRef, view, _hk);
       }
       if (dot) {
         if (!follow) { dot.setPosition({ lat: view.lat, lng: view.lng }); dot.setHeading(view.heading); }
@@ -2758,8 +2758,8 @@
         if (data.type === 'hk-traffic-pause') { state.visible=false; try { if (state.traffic) state.traffic.setMap(null); } catch(e){} return; } /* HEAT */ /* v10.4 data */
         if (data.type === 'hk-traffic-resume') { state.visible=true; try { if (state.trafficOn && state.traffic) state.traffic.setMap(state.map); } catch(e){} return; }
         if (data.type === 'hk-traffic-clear-places') {
-          try { localStorage.removeItem('jd_shared_places_v1'); } catch(e) {}
-          try { localStorage.removeItem('jd_recent_places'); } catch(e) {}
+          try { localStorage.removeItem('hk_shared_places_v1'); } catch(e) {}
+          try { localStorage.removeItem('hk_recent_places'); } catch(e) {}
           HK_SHARED_CACHE = []; try { hkSharedDrawAll(); } catch(e) {}
           return;
         }
@@ -2780,16 +2780,16 @@
                message's fix: lastPos here is still the previous
                tick (or the Dubai default on the first tick), so
                the pill quoted minutes from the wrong place. */
-            var _jd2 = searchRouteDest2 || null;
-            if (!_jd2 && data.stops) for (var _j2 = 0; _j2 < data.stops.length; _j2++)
-              if (!data.stops[_j2].done) { _jd2 = data.stops[_j2]; break; }
-            if (!_jd2 && data.route && data.route.length > 1) _jd2 = data.route[data.route.length - 1];
+            var _hk2 = searchRouteDest2 || null;
+            if (!_hk2 && data.stops) for (var _j2 = 0; _j2 < data.stops.length; _j2++)
+              if (!data.stops[_j2].done) { _hk2 = data.stops[_j2]; break; }
+            if (!_hk2 && data.route && data.route.length > 1) _hk2 = data.route[data.route.length - 1];
             var _origin2 = (data.real !== false && isFinite(Number(data.lat)) && isFinite(Number(data.lng)))
               ? { lat: Number(data.lat), lng: Number(data.lng) }
               : (gotRealFix2 ? lastPos : null);
             var _etaForce2 = !!(data.etaForce && data.etaForce !== window.__hkEtaForce2);
             if (data.etaForce) window.__hkEtaForce2 = data.etaForce;
-            if (_origin2) jamTime2.update(maps, _origin2, _jd2, _etaForce2);
+            if (_origin2) jamTime2.update(maps, _origin2, _hk2, _etaForce2);
           }
           if (data.route && data.route.length > 1) {
             /* real delivery/nav route replaces the search line */
@@ -2947,7 +2947,7 @@
 
   window.HKTraffic = { attach: attach, standalone: standalone, placesSearch: hkGooglePlaces,
     clearSharedCache: function () { HK_SHARED_CACHE = []; HK_SHARED_AT = 0;
-      try { localStorage.removeItem('jd_shared_places_v1'); } catch (e) {}
-      try { localStorage.removeItem('jd_recent_places'); } catch (e) {}
+      try { localStorage.removeItem('hk_shared_places_v1'); } catch (e) {}
+      try { localStorage.removeItem('hk_recent_places'); } catch (e) {}
       hkSharedDrawAll(); } };
 })();
