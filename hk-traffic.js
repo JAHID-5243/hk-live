@@ -1241,6 +1241,7 @@
     var line = null, casing = null, stopMarkers = [], lastSig = '', lastPts = null, lastStopsSig = ''; /* v10.33 */
     var headPos = null, headIn = false, headAt = 0, headFloor = null, headApplied = null; /* v10.46 */ /* v10.45 furthest van progress: line never behind it */
     var emptySince = 0; /* v10.54 empty route (weak signal/replan) holds last line */
+    var lastFallback = false; /* display snap: straight fallback line is not road geometry */
     /* v10.26 line head = smoothed van pos, updated every frame:
        line never torn/behind/side of the van. */
     /* v10.38 Jahid: blue line ran BESIDE/above the green traffic
@@ -1543,7 +1544,7 @@
           }
         }
       }
-      if (pts.length > 1) emptySince = 0;
+      if (pts.length > 1) { emptySince = 0; lastFallback = !!opts.fallback; }
       /* v10.28: route[0] is raw GPS; smoothed head replaces it.
          Keeping both drew a spur/trail behind the van and the
          changing raw point forced a full path redraw every tick. */
@@ -1628,7 +1629,7 @@
         else line.setOptions(lineOpts);
         line.setMap(gmap);
         applyHead(); /* v10.32 head glued AFTER both lines exist */
-      } else { if (line) line.setMap(null); if (casing) casing.setMap(null); lastPts = null; lastSig = ''; headFloor = null; emptySince = 0; } /* v10.54 explicit clear only */
+      } else { if (line) line.setMap(null); if (casing) casing.setMap(null); lastPts = null; lastSig = ''; headFloor = null; emptySince = 0; lastFallback = false; } /* v10.54 explicit clear only */
       var list = (stops || []).filter(function (q) {
         return q && isFinite(Number(q.lat)) && isFinite(Number(q.lng));
       });
@@ -1671,10 +1672,217 @@
         altTrafficMins = next;
         if (lastAltOpts && lastAltOpts.alts && lastAltOpts.alts.length) drawAlts(lastAltOpts);
       },
+      routePts: function () { /* active drawn route geometry for display snap only */
+        return (!lastFallback && line && lastPts && lastPts.length > 1) ? lastPts : null; },
       count: function () { return stopMarkers.length; },
       hasLine: function () { return !!line; } };
   }
 
+
+
+  /* Display-only van snap (parked van off the blue line in Jam):
+     raw GPS stays the truth for reroute/off-route/ETA/search;
+     ONLY the van marker + camera/follower target use this.
+     Within 60m of the active route polyline the display pos is
+     the nearest point ON the route and dead-reckons ALONG the
+     polyline (arc length, segment direction, current speed)
+     between fixes like Google Maps - never straight-line GPS
+     lerp across a curve. A new fix re-projects and the along-
+     track error eases out over ~400ms (rate-capped, no teleport
+     unless >60m off route / confirmed big jump). Parked: the
+     snapped point anchors, GPS jitter does not drift the van.
+     No timers/loops: posAt() is driven by the follower tick. */
+  function makeVanSnap() {
+    var pts = null, cum = null, total = 0, active = false, anchor = null;
+    var sDisp = 0, sFix = 0, prevSFix = null, dir = 1, speedMs = 0;
+    var lastFixT = 0, lastPosT = 0, lastRaw = null, lastRawT = 0, pending = null;
+    var corr = { lat: 0, lng: 0 }, dispPos = null, dispHeading = null;
+    var useGpsHeading = false, gpsHeading = null, lastEffKmh = 0, anchorMoveN = 0;
+    function distM(a, b) {
+      var dy = (a.lat - b.lat) * 111320;
+      var dx = (a.lng - b.lng) * 111320 * Math.cos(a.lat * Math.PI / 180);
+      return Math.hypot(dx, dy);
+    }
+    function setPts(p) {
+      pts = p; cum = [0]; total = 0;
+      for (var i = 0; i + 1 < pts.length; i++) { total += distM(pts[i], pts[i + 1]); cum.push(total); }
+    }
+    function pointAt(s) {
+      s = Math.max(0, Math.min(total, s));
+      var lo = 0, hi = cum.length - 1;
+      while (lo < hi - 1) { var mid = (lo + hi) >> 1; if (cum[mid] <= s) lo = mid; else hi = mid; }
+      var a = pts[lo], b = pts[Math.min(lo + 1, pts.length - 1)];
+      var segLen = cum[Math.min(lo + 1, cum.length - 1)] - cum[lo];
+      var t = segLen > 0 ? (s - cum[lo]) / segLen : 0;
+      return { lat: a.lat + (b.lat - a.lat) * t, lng: a.lng + (b.lng - a.lng) * t, seg: lo };
+    }
+    function headingAt(s) {
+      var a = pointAt(s), b;
+      if (dir >= 0) { b = pointAt(Math.min(total, s + 25)); if (distM(a, b) < 5) { b = a; a = pointAt(Math.max(0, s - 25)); } }
+      else { b = pointAt(Math.max(0, s - 25)); if (distM(a, b) < 5) { b = a; a = pointAt(Math.min(total, s + 25)); } }
+      if (distM(a, b) < 0.5) return dispHeading;
+      return normalizeHeading(Math.atan2((b.lng - a.lng) * Math.cos(a.lat * Math.PI / 180), b.lat - a.lat) * 180 / Math.PI);
+    }
+    function project(p, expectedS, heading, effKmh) {
+      var best = null, kx = 111320 * Math.cos(p.lat * Math.PI / 180);
+      for (var i = 0; i + 1 < pts.length; i++) {
+        var a = pts[i], b = pts[i + 1];
+        var ax = (a.lng - p.lng) * kx, ay = (a.lat - p.lat) * 111320;
+        var ex = (b.lng - a.lng) * kx, ey = (b.lat - a.lat) * 111320;
+        var len2 = ex * ex + ey * ey;
+        var t = len2 ? Math.max(0, Math.min(1, -(ax * ex + ay * ey) / len2)) : 0;
+        var d = Math.hypot(ax + ex * t, ay + ey * t);
+        var s = cum[i] + Math.sqrt(len2) * t;
+        /* continuity: a parallel return leg later in the route
+           must not steal the van from the leg it is travelling */
+        var score = d + (expectedS != null ? Math.min(80, Math.abs(s - expectedS) * 0.03) : s * 0.005);
+        if (expectedS == null && heading != null && isFinite(Number(heading)) && effKmh > 8 && len2 > 0) {
+          var segH = Math.atan2(ex, ey) * 180 / Math.PI;
+          var dh = Math.abs(((segH - Number(heading) + 540) % 360) - 180);
+          score += 25 * (1 - Math.cos(dh * Math.PI / 180)) / 2;
+        }
+        if (!best || score < best.score) best = { d: d, score: score, s: s, seg: i,
+          pt: { lat: a.lat + (b.lat - a.lat) * t, lng: a.lng + (b.lng - a.lng) * t },
+          segHeading: len2 ? normalizeHeading(Math.atan2(ex, ey) * 180 / Math.PI) : null };
+      }
+      return best;
+    }
+    function reset() {
+      active = false; anchor = null; pending = null; dispPos = null;
+      pts = null; cum = null; total = 0; corr = { lat: 0, lng: 0 };
+      prevSFix = null; anchorMoveN = 0; useGpsHeading = false;
+    }
+    function advance(now) {
+      if (!active || !pts) return null;
+      var dt = (now - lastPosT) / 1000;
+      if (!(dt > 0)) dt = 0; if (dt > 2) dt = 2; /* pause: never leap */
+      lastPosT = now;
+      var decay = Math.exp(-dt / 0.4);
+      corr.lat *= decay; corr.lng *= decay;
+      if (anchor) {
+        dispPos = { lat: anchor.pos.lat + corr.lat, lng: anchor.pos.lng + corr.lng };
+        return { pos: dispPos, heading: dispHeading, vel: { lat: 0, lng: 0 } };
+      }
+      /* substep <=100ms: one big step with end-of-interval error
+         overshoots the dead-reckoned target and oscillates */
+      var steps = Math.max(1, Math.ceil(dt / 0.1)), h = dt / steps, rate = 0;
+      for (var si = 0; si < steps; si++) {
+        var ageRaw = Math.max(0, (now - (steps - si - 1) * h * 1000 - lastFixT) / 1000);
+        var effAge = ageRaw <= 2.8 ? ageRaw : 2.8 + 1.8 * (1 - Math.exp(-(ageRaw - 2.8) / 1.8));
+        var speedFactor = ageRaw <= 2.8 ? 1 : Math.exp(-(ageRaw - 2.8) / 1.8);
+        var targetS = Math.max(0, Math.min(total, sFix + dir * speedMs * effAge));
+        var err = targetS - sDisp;
+        var maxCorr = Math.max(4, Math.min(12, speedMs * 0.9 + 3));
+        rate = dir * speedMs * speedFactor +
+          Math.max(-maxCorr, Math.min(maxCorr, err / 0.4)); /* ~400ms ease */
+        if (dir >= 0) rate = Math.max(rate, -2.5); else rate = Math.min(rate, 2.5); /* no visible reverse */
+        sDisp = Math.max(0, Math.min(total, sDisp + rate * h));
+      }
+      if ((sDisp <= 0 && rate < 0) || (sDisp >= total && rate > 0)) rate = 0;
+      var rp = pointAt(sDisp);
+      dispPos = { lat: rp.lat + corr.lat, lng: rp.lng + corr.lng };
+      if (!useGpsHeading) { var hh = headingAt(sDisp); if (hh != null) dispHeading = hh; }
+      else if (gpsHeading != null) dispHeading = gpsHeading;
+      var a = pts[rp.seg], b = pts[Math.min(rp.seg + 1, pts.length - 1)];
+      var ex = (b.lng - a.lng) * 111320 * Math.cos(a.lat * Math.PI / 180);
+      var ey = (b.lat - a.lat) * 111320, el = Math.hypot(ex, ey);
+      var vel = el > 0 ? { lat: (ey / el) * rate / 111320,
+        lng: (ex / el) * rate / (111320 * Math.max(0.2, Math.cos(a.lat * Math.PI / 180))) }
+        : { lat: 0, lng: 0 };
+      return { pos: dispPos, heading: dispHeading, vel: vel };
+    }
+    function out() {
+      return dispPos ? { lat: dispPos.lat, lng: dispPos.lng, heading: dispHeading,
+        snapped: true, parked: !!anchor } : null;
+    }
+    return {
+      fix: function (raw, heading, speedKmh, routePts, now) {
+        now = now || Date.now();
+        if (!raw || !isFinite(raw.lat) || !isFinite(raw.lng) ||
+            !routePts || routePts.length < 2) { reset(); lastRaw = null; return null; }
+        var rawC = { lat: Number(raw.lat), lng: Number(raw.lng) };
+        var dtRaw = lastRawT ? (now - lastRawT) / 1000 : 0;
+        var rawJump = lastRaw ? distM(rawC, lastRaw) : 0;
+        if (heading != null && isFinite(Number(heading))) gpsHeading = normalizeHeading(heading);
+        /* single teleport fix must not drag the van along the
+           route: hold display snap until a second fix confirms */
+        if (pending) {
+          if (distM(rawC, pending) <= 80) pending = null;
+          else { pending = rawC; lastRaw = rawC; lastRawT = now; return null; }
+        } else if (active && lastRaw && rawJump > 180 && dtRaw > 0 && dtRaw < 4) {
+          pending = rawC; active = false; anchor = null; dispPos = null;
+          lastRaw = rawC; lastRawT = now; return null;
+        }
+        if (active && !anchor) advance(now); /* settle sDisp at now, old geometry */
+        var geomChanged = routePts !== pts;
+        if (geomChanged) setPts(routePts);
+        var givenKmh = (speedKmh != null && isFinite(Number(speedKmh))) ?
+          Math.max(0, Math.min(160, Number(speedKmh))) : null;
+        var predictedS = (active && !geomChanged) ?
+          sDisp + dir * speedMs * Math.min(Math.max(0, (now - lastFixT) / 1000), 3) : null;
+        var pr = project(rawC, predictedS, gpsHeading, givenKmh != null ? givenKmh : lastEffKmh);
+        if (!pr || pr.d > 60) { /* off route: true GPS display */
+          reset(); lastRaw = rawC; lastRawT = now; return null;
+        }
+        var effKmh;
+        if (givenKmh != null) effKmh = givenKmh;
+        else if (prevSFix != null && dtRaw >= 0.4 && !geomChanged)
+          effKmh = Math.min(160, Math.abs(pr.s - prevSFix) / dtRaw * 3.6);
+        else effKmh = lastEffKmh;
+        lastEffKmh = effKmh;
+        if (active && !geomChanged && predictedS != null &&
+            Math.abs(pr.s - predictedS) > 150 && rawJump > 100 && dtRaw > 0 && dtRaw < 4) {
+          pending = rawC; active = false; anchor = null; dispPos = null;
+          lastRaw = rawC; lastRawT = now; return null;
+        }
+        if (anchor) {
+          var fromAnchor = distM(rawC, anchor.raw);
+          anchorMoveN = effKmh >= 3 ? anchorMoveN + 1 : 0;
+          var release = effKmh > 8 || fromAnchor > 60 ||
+            (effKmh >= 3 && fromAnchor >= 15) || anchorMoveN >= 2;
+          if (!release) { /* parked jitter <15m (or slow drift): hold */
+            prevSFix = pr.s; lastRaw = rawC; lastRawT = now; lastFixT = now; lastPosT = now;
+            dispPos = { lat: anchor.pos.lat, lng: anchor.pos.lng };
+            return out();
+          }
+          anchor = null; anchorMoveN = 0; /* sDisp stays at anchor: ease from there */
+        }
+        if (!active) {
+          active = true; sDisp = pr.s; corr = { lat: 0, lng: 0 };
+        } else if (geomChanged && dispPos) {
+          var prD = project(dispPos, pr.s, null, 0);
+          if (prD && prD.d <= 60) {
+            sDisp = prD.s;
+            var rp0 = pointAt(sDisp);
+            corr = { lat: dispPos.lat - rp0.lat, lng: dispPos.lng - rp0.lng };
+          } else { sDisp = pr.s; corr = { lat: 0, lng: 0 }; }
+        }
+        sFix = pr.s; prevSFix = pr.s;
+        var dhSeg = (pr.segHeading != null && gpsHeading != null) ?
+          Math.abs(((pr.segHeading - gpsHeading + 540) % 360) - 180) : 0;
+        useGpsHeading = dhSeg > 120 && effKmh > 3; /* travelling against route */
+        dir = (dhSeg > 120 && effKmh > 8) ? -1 : 1;
+        speedMs = Math.min(55, effKmh / 3.6);
+        lastFixT = now; lastPosT = now; lastRaw = rawC; lastRawT = now;
+        if (effKmh < 3) { /* parked: anchor on the line, no drift */
+          sDisp = sFix; speedMs = 0;
+          var ap = pointAt(sDisp);
+          anchor = { pos: { lat: ap.lat, lng: ap.lng }, raw: rawC };
+          anchorMoveN = 0;
+          dispHeading = useGpsHeading ? gpsHeading : headingAt(sDisp);
+          dispPos = { lat: ap.lat + corr.lat, lng: ap.lng + corr.lng };
+          return out();
+        }
+        dispHeading = useGpsHeading ? gpsHeading : headingAt(sDisp);
+        var rp = pointAt(sDisp);
+        dispPos = { lat: rp.lat + corr.lat, lng: rp.lng + corr.lng };
+        return out();
+      },
+      posAt: function (now) { return advance(now || Date.now()); },
+      current: function () { return active ? out() : null; },
+      reset: reset
+    };
+  }
 
   /* Smooth follow engine (v7.1): GPS fixes arrive ~700ms apart in
      jumps; the van and the camera must glide together or the van
@@ -1688,6 +1896,7 @@
     var cur = null, target = null, vel = { lat: 0, lng: 0 }, curVel = { lat: 0, lng: 0 }; /* v10.35 van's own continuous velocity */
     var curH = 0, targetH = 0, lastFixT = 0, lastDistinctT = 0, timer = null, lastT = 0, active = false; /* v10.34 */
     var parkedSince = 0, lastSpeedKmh = null; /* HEAT */
+    var snapFn = null; /* display snap: pred/vel/heading along route */
     function distM(a, b) {
       var dy = (a.lat - b.lat) * 111320;
       var dx = (a.lng - b.lng) * 111320 * Math.cos(a.lat * Math.PI / 180);
@@ -1706,7 +1915,14 @@
       var ageRaw = Math.max((Date.now() - lastFixT) / 1000, 0);
       var age = ageRaw <= 2.8 ? ageRaw : 2.8 + 1.8 * (1 - Math.exp(-(ageRaw - 2.8) / 1.8)); /* v10.35 full-speed prediction through normal GPS gaps (was easing from 1.4s = van went slow, slight stick <1s); soft only after 2.8s, bounded +1.8s */
       var dAge = ageRaw <= 2.8 ? 1 : Math.exp(-(ageRaw - 2.8) / 1.8); /* predicted-point speed factor */
-      var pred = { lat: target.lat + vel.lat * age, lng: target.lng + vel.lng * age };
+      var snap = null;
+      try { snap = snapFn ? snapFn(now) : null; } catch (e) {}
+      var pred = (snap && snap.pos) ? snap.pos :
+        { lat: target.lat + vel.lat * age, lng: target.lng + vel.lng * age };
+      var velEffLat = (snap && snap.vel) ? snap.vel.lat : vel.lat * dAge;
+      var velEffLng = (snap && snap.vel) ? snap.vel.lng : vel.lng * dAge;
+      if (snap && snap.heading != null && isFinite(Number(snap.heading)))
+        targetH = normalizeHeading(snap.heading);
       if (distM(cur, pred) > 500) { cur = pred; curVel = { lat: vel.lat, lng: vel.lng }; } /* teleport / big jump: snap, no long swoop */
       /* v10.35 Jahid: still slight stick/slow <1s. Old exponential
          glide set van speed = (pred-cur)/450ms, so every GPS fix
@@ -1716,8 +1932,8 @@
          a fix can only bend it gradually. Same pos drives camera. */
       var tau = 420, steps /* v10.38 van a bit faster, critically damped smooth */ /* v10.37 Jahid: van too slow; spring quicker to real speed, still critically damped = smooth, no stick/surge */ = Math.max(1, Math.ceil(dt / 16.7)), h = dt / steps;
       for (var i = 0; i < steps; i++) {
-        var aLat = (pred.lat - cur.lat) * 1000000 / (tau * tau) + 2 * (vel.lat * dAge - curVel.lat) * 1000 / tau;
-        var aLng = (pred.lng - cur.lng) * 1000000 / (tau * tau) + 2 * (vel.lng * dAge - curVel.lng) * 1000 / tau;
+        var aLat = (pred.lat - cur.lat) * 1000000 / (tau * tau) + 2 * (velEffLat - curVel.lat) * 1000 / tau;
+        var aLng = (pred.lng - cur.lng) * 1000000 / (tau * tau) + 2 * (velEffLng - curVel.lng) * 1000 / tau;
         curVel.lat += aLat * h / 1000; curVel.lng += aLng * h / 1000;
         var vMs = Math.hypot(curVel.lat * 111320, curVel.lng * 111320 * Math.cos(cur.lat * Math.PI / 180));
         if (vMs > 55) { var sc = 55 / vMs; curVel.lat *= sc; curVel.lng *= sc; } /* catch-up cap, no swoop */
@@ -1831,6 +2047,7 @@
         if (!active && timer) { clearTimeout(timer); timer = null; lastT = 0; }
         if (active) kick(); },
       current: function () { return cur; },
+      setSnapProvider: function (fn) { snapFn = fn; },
       heading: function () { return curH; } /* v9.1 smoothed heading for anchor */
     };
   }
@@ -2238,19 +2455,23 @@
     var zoomGuardUntil = 0; var userZoomed = false; /* v9.2 */
     function centerOnDot(zoomStreet) {
       if (!visible || !googleState) return;
-      var view = liveView(map, opts);
-      if (follower) follower.snap(view, view.heading);
+      var view = liveView(map, opts); /* raw GPS: logic keeps this */
+      snapDisp = fleetMode ? null : vanSnap.fix(view, view.heading, view.speed,
+        routeDrawer ? routeDrawer.routePts() : null, Date.now());
+      var disp = snapDisp || view;
+      var dispH = (snapDisp && snapDisp.heading != null) ? snapDisp.heading : view.heading;
+      if (follower) follower.snap(disp, dispH);
       try {
         if (zoomStreet) {
           zoomGuardUntil = Date.now() + 800; userZoomed = false;
           googleState.map.setZoom(LIVE_ZOOM); /* v10.24 dot: 200-300m on van */
           if (googleState.traffic && !document.hidden) googleState.traffic.setMap(googleState.map); /* HEAT */
         }
-        camCur = navAnchor(googleState.map, overlay, view, view.heading);
-        camSent = camCur; camSentH = view.heading; /* HEAT */
+        camCur = navAnchor(googleState.map, overlay, disp, dispH);
+        camSent = camCur; camSentH = dispH; /* HEAT */
         googleState.map.setCenter(camCur); /* van lower-third at final zoom */
         if (typeof googleState.map.setHeading === 'function') {
-          googleState.map.setHeading(view.heading);
+          googleState.map.setHeading(dispH);
         }
       } catch (e) {}
     }
@@ -2262,6 +2483,7 @@
     }
     var camCur = null, camLastT = 0, camSent = null, camSentH = null; /* HEAT */
     var turnZoom = null;
+    var vanSnap = makeVanSnap(), snapDisp = null; /* display-only */
     var follower = makeFollower(function (pos, heading) {
       if (!visible || !googleState || document.hidden) return; /* HEAT */
       if (routeDrawer) routeDrawer.setHead(pos); /* v10.26 line attached to van */
@@ -2273,12 +2495,18 @@
       camCur = anch; camSent = anch; camSentH = heading;
       camMove(googleState.map, camCur, heading); /* v10.28 map moves+rotates one frame */
     });
+    follower.setSnapProvider(function (now) { return vanSnap.posAt(now); });
     function dotTick() {
       if (!visible || !googleState || document.hidden) return; /* HEAT: hidden = paused */
       updateFleet(); /* v9.3 all drivers, online+offline */
-      var view = liveView(map, opts);
-      if(!fleetMode) follower.fix(view, view.heading, view.speed); /* fleet: camera never yanked */
-      if (!follow && routeDrawer) routeDrawer.setHead(view); /* HEAT: manual head per tick, follower off */
+      var view = liveView(map, opts); /* raw GPS: ETA/reroute/off-route keep this */
+      snapDisp = fleetMode ? null : vanSnap.fix(view, view.heading, view.speed,
+        routeDrawer ? routeDrawer.routePts() : null, Date.now());
+      var disp = snapDisp || view;
+      if(!fleetMode) follower.fix(disp,
+        (snapDisp && snapDisp.heading != null) ? snapDisp.heading : view.heading,
+        view.speed); /* fleet: camera never yanked */
+      if (!follow && routeDrawer) routeDrawer.setHead(disp); /* HEAT: manual head per tick, follower off */
       /* v10.33 raw GPS head overwrote smoothed head = line shake; follower frame owns head */
       if(turnZoom && !fleetMode) turnZoom.update(opts.getTurnDist ? opts.getTurnDist() : (pendingRoute && pendingRoute.opts ? pendingRoute.opts.turnDistM : null));
       if (jamTime) { /* v10.36 jam minutes to next stop */
@@ -2292,7 +2520,7 @@
         jamTime.update(googleMapsRef, view, _jd);
       }
       if (dot) {
-        if (!follow) { dot.setPosition({ lat: view.lat, lng: view.lng }); dot.setHeading(view.heading); }
+        if (!follow) { dot.setPosition({ lat: disp.lat, lng: disp.lng }); dot.setHeading((snapDisp && snapDisp.heading != null) ? snapDisp.heading : view.heading); }
         dot.setVan(view.van || vanFromDom());
       }
       if (speedPill) speedPill.set(view.speed == null ? null : Number(view.speed));
@@ -2674,6 +2902,7 @@
       if(!dot2Shown){ try{ dot2.remove(); }catch(e){} }
       var camCur2 = null, camLastT2 = 0, camSent2 = null, camSentH2 = null; /* HEAT */
       var turnZoom2 = makeTurnZoom(state.map, function(){ return follow2; });
+      var vanSnap2 = makeVanSnap(), snapDisp2 = null, lastSpeed2 = null; /* display-only */
       var follower2 = makeFollower(function (pos, heading) {
         if (paused2 || document.hidden) return; /* HEAT */
         if (routeDrawer2) routeDrawer2.setHead(pos); /* v10.26 line attached */
@@ -2686,6 +2915,7 @@
         camCur2 = anch2f; camSent2 = anch2f; camSentH2 = heading;
         camMove(state.map, camCur2, heading); /* v10.28 map moves+rotates one frame */
       });
+      follower2.setSnapProvider(function (now) { return vanSnap2.posAt(now); });
       follower2.setActive(true);
       follower2.snap(lastPos, view && view.heading);
       var speedPill2 = makeSpeedPill(container.parentNode);
@@ -2784,19 +3014,24 @@
           try{ var _fp2=follower2.current(); if(_fp2) camMove(state.map, navAnchor(state.map, container, _fp2, follower2.heading()), follower2.heading()); }catch(e){}
         } }; /* v10.28 +/- zoom: follow stays, van lower-third, map+van keep moving */
       function centerOnDot2(heading, zoomStreet) {
-        if (heading != null && isFinite(Number(heading))) lastHeading2 = normalizeHeading(heading);
-        follower2.snap(lastPos, heading);
+        snapDisp2 = vanSnap2.fix(lastPos,
+          heading != null ? heading : lastHeading2, lastSpeed2,
+          routeDrawer2 ? routeDrawer2.routePts() : null, Date.now());
+        var disp2 = snapDisp2 || lastPos;
+        var dispH2 = (snapDisp2 && snapDisp2.heading != null) ? snapDisp2.heading : heading;
+        if (dispH2 != null && isFinite(Number(dispH2))) lastHeading2 = normalizeHeading(dispH2);
+        follower2.snap(disp2, dispH2);
         try {
           if (zoomStreet) {
             zoomGuard2Until = Date.now() + 800; userZoomed2 = false;
             state.map.setZoom(LIVE_ZOOM); /* v10.24 dot: 200-300m on van */
             if (state.traffic && !paused2 && !document.hidden) state.traffic.setMap(state.map); /* HEAT */
           }
-          camCur2 = navAnchor(state.map, container, lastPos, lastHeading2);
+          camCur2 = navAnchor(state.map, container, disp2, lastHeading2);
           camSent2 = camCur2; camSentH2 = lastHeading2; /* HEAT */
           state.map.setCenter(camCur2); /* van lower-third at final zoom */
-          if (heading != null && typeof state.map.setHeading === 'function') {
-            state.map.setHeading(normalizeHeading(heading));
+          if (dispH2 != null && typeof state.map.setHeading === 'function') {
+            state.map.setHeading(normalizeHeading(dispH2));
           }
         } catch (e) {}
       }
@@ -2952,10 +3187,11 @@
             if (follow2) {
               var cc3 = state.map.getCenter();
               if (cc3) {
-                var anch3 = navAnchor(state.map, container, lastPos, lastHeading2);
+                var _gp = follower2.current() || snapDisp2 || lastPos;
+                var anch3 = navAnchor(state.map, container, _gp, follower2.heading());
                 var dy3 = (anch3.lat - cc3.lat()) * 111320;
-                var dx3 = (anch3.lng - cc3.lng()) * 111320 * Math.cos(lastPos.lat * Math.PI / 180);
-                if (Math.hypot(dx3, dy3) > 140) { camCur2 = anch3; camSent2 = anch3; camSentH2 = lastHeading2; camMove(state.map, camCur2, lastHeading2); }
+                var dx3 = (anch3.lng - cc3.lng()) * 111320 * Math.cos(_gp.lat * Math.PI / 180);
+                if (Math.hypot(dx3, dy3) > 140) { camCur2 = anch3; camSent2 = anch3; camSentH2 = follower2.heading(); camMove(state.map, camCur2, camSentH2); }
               }
             }
           } catch (e) {}
@@ -3080,13 +3316,17 @@
           var _dx2 = (lng - lastPos.lng) * 111320 * Math.cos(lastPos.lat * Math.PI / 180);
           bigJump2 = Math.hypot(_dx2, _dy2) > 50000; /* country change */
           if (data.real && !gotRealFix2) { gotRealFix2 = true; firstReal2 = true; }
-          lastPos = { lat: lat, lng: lng };
-          if(!dot2Shown){ dot2Shown = true; dot2 = makeVan(maps, state.map, lastPos, data.heading); if(data.van) dot2.setVan(data.van); }
-          follower2.fix(lastPos, data.heading, data.speedKmh); /* always track, even inspecting */
+          lastPos = { lat: lat, lng: lng }; /* raw GPS: ETA/reroute/off-route keep this */
+          lastSpeed2 = data.speedKmh;
+          snapDisp2 = vanSnap2.fix(lastPos, data.heading, data.speedKmh,
+            routeDrawer2 ? routeDrawer2.routePts() : null, Date.now());
+          var disp2 = snapDisp2 || lastPos;
+          if(!dot2Shown){ dot2Shown = true; dot2 = makeVan(maps, state.map, disp2, (snapDisp2 && snapDisp2.heading != null) ? snapDisp2.heading : data.heading); if(data.van) dot2.setVan(data.van); }
+          follower2.fix(disp2, (snapDisp2 && snapDisp2.heading != null) ? snapDisp2.heading : data.heading, data.speedKmh); /* always track, even inspecting */
           /* v10.33 raw head removed: follower smoothed head only */
           if (searchRouteDest2 && !searchRoutePts2) drawSearchRoute2(); /* v10.30 */
-          if (!follow2 && dot2) { dot2.setPosition(lastPos); dot2.setHeading(data.heading); }
-          if (!follow2 && routeDrawer2) routeDrawer2.setHead(lastPos); /* HEAT: manual head per message, follower off */
+          if (!follow2 && dot2) { dot2.setPosition(disp2); dot2.setHeading((snapDisp2 && snapDisp2.heading != null) ? snapDisp2.heading : data.heading); }
+          if (!follow2 && routeDrawer2) routeDrawer2.setHead(disp2); /* HEAT: manual head per message, follower off */
           if ((firstReal2 || bigJump2) && !pinPos && !manualPan2) { /* v10.16 manual view never yanked */
             /* v10.6 first real fix / new country: street zoom on
                the phone wherever it is, even if he had zoomed
