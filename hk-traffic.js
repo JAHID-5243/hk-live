@@ -543,7 +543,9 @@
     function done(){if(timer)clearTimeout(timer);
       if(ctl){var i=HK_SEARCH_CTLS.indexOf(ctl);if(i>=0)HK_SEARCH_CTLS.splice(i,1);}}
     return fetch(url,opts).then(function(r){done();
-        if(!r.ok)throw new Error('http');return r.json();},
+        if(!r.ok)return r.text().then(function(t){var e=new Error('http '+r.status);
+          e.status=r.status;e.body=String(t||'').slice(0,500);throw e;});
+        return r.json();},
       function(e){done();throw e;});}
   function hkRecentPlaces(){try{var a=JSON.parse(localStorage.getItem('hk_recent_places')||'[]');
     return (Array.isArray(a)?a:[]).filter(function(x){return x&&x.name&&isFinite(Number(x.lat))&&isFinite(Number(x.lng));});}catch(e){return[];}}
@@ -987,13 +989,17 @@
              be enabled on this project). One request returns main +
              alternatives, traffic-aware. duration = with traffic,
              staticDuration = free-flow; delay = difference. */
+          /* departureTime MUST be in the future when Google receives
+             it: new Date() is already past on arrival -> HTTP 400
+             INVALID_ARGUMENT every time. +2 min buffer (also covers
+             phone clock skew); traffic is still "now" for ETA. */
           var rbody = {
-            origin: { location: { latLng: { latitude: origin.lat, longitude: origin.lng } } },
-            destination: { location: { latLng: { latitude: dest.lat, longitude: dest.lng } } },
+            origin: { location: { latLng: { latitude: Number(origin.lat), longitude: Number(origin.lng) } } },
+            destination: { location: { latLng: { latitude: Number(dest.lat), longitude: Number(dest.lng) } } },
             travelMode: 'DRIVE',
             routingPreference: 'TRAFFIC_AWARE',
             computeAlternativeRoutes: true,
-            departureTime: new Date().toISOString(),
+            departureTime: new Date(Date.now() + 120000).toISOString(),
             units: 'METRIC'
           };
           hkFetchJson('https://routes.googleapis.com/directions/v2:computeRoutes', {
@@ -1010,6 +1016,7 @@
             }).filter(function (r) { return r.total > 0; });
             if (routes.length) {
               busy = false;
+              try { window.__hkJamLastError = ''; el.title = ''; } catch (e2) {}
               routes.sort(function (a, b) { return a.total - b.total; });
               var total = routes[0].total;
               var normal = routes[0].normal > 0 ? routes[0].normal : total;
@@ -1030,8 +1037,13 @@
               if (typeof onTraffic === 'function') { try { onTraffic(null); } catch (e) {} }
               osrmTotal(origin, dest, myJamSeq);
             }
-          }).catch(function () {
+          }).catch(function (err) {
             if (myJamSeq !== jamSeq) return;
+            try { var _m = ((err && err.message) || 'error') + ' ' + ((err && err.body) || '');
+              if (GOOGLE_MAPS_KEY) _m = _m.split(GOOGLE_MAPS_KEY).join('[key]');
+              window.__hkJamLastError = _m.slice(0, 300); el.title = window.__hkJamLastError;
+              if (window.console) console.warn('[jam-eta]', window.__hkJamLastError);
+            } catch (e2) {}
             /* quota / API off / key restriction: back off, honest fallback */
             deniedUntil = Date.now() + 600000;
             if (typeof onTraffic === 'function') { try { onTraffic(null); } catch (e) {} }
