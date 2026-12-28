@@ -311,6 +311,18 @@
      always points up. Camera centre = a point AHEAD of the van
      along heading; offset sized from zoom + screen height so
      the van sits at ~72% of screen height at any zoom. */
+  /* HEAT 2026-12-28: aggressive heat fixes. HK_PAUSED = standalone
+     parent pause; document.hidden pauses the same way. All loops
+     below are setTimeout-gated to 100ms (10fps), never rAF 60/s. */
+  var HK_PAUSED = false, HK_OSRM_LAST = 0, HK_OSRM_BACKOFF_UNTIL = 0, HK_SHARED_BUSY = false;
+  function hkHeatOff() { return HK_PAUSED || document.hidden; }
+  function hkCamSkip(last, center, heading, lastHeading) {
+    if (!last || !center) return false;
+    var dy = (center.lat - last.lat) * 111320;
+    var dx = (center.lng - last.lng) * 111320 * Math.cos(center.lat * Math.PI / 180);
+    var dh = Math.abs(((heading - (lastHeading || 0) + 540) % 360) - 180);
+    return Math.hypot(dx, dy) < 2 && dh < 1; /* HEAT: skip moveCamera <2m/<1deg */
+  }
   var NAV_ANCHOR_Y = 0.72;
   function navAnchor(gmap, el, pos, heading) {
     if (!pos || !isFinite(pos.lat) || !isFinite(pos.lng)) return pos;
@@ -369,7 +381,7 @@
     try{ if(gmap.setHeadingInteractionEnabled) gmap.setHeadingInteractionEnabled(true); }catch(e){}
     try{ if(gmap.setTiltInteractionEnabled) gmap.setTiltInteractionEnabled(true); }catch(e){}
     var traffic = new maps.TrafficLayer({ autoRefresh: false }) /* v10.7 data: manual 5-min refresh below */;
-    traffic.setMap(gmap);
+    traffic.setMap(document.hidden ? null : gmap); /* HEAT: no layer while hidden */
     var state = { map: gmap, traffic: traffic, trafficOn: true, buildings: false, mapType: 'default' };
     try {
       var saved = localStorage.getItem('hkGoogleMapType');
@@ -377,7 +389,7 @@
       else if (saved === 'terrain') { gmap.setMapTypeId('terrain'); state.mapType = saved; }
       /* v8.9: jam red/green lines ALWAYS on when this map opens.
          A saved '0' from an old layers tap hid them forever. */
-      traffic.setMap(gmap); state.trafficOn = true;
+      traffic.setMap(document.hidden ? null : gmap); state.trafficOn = true; /* HEAT */
       try { localStorage.removeItem('hkGoogleTraffic'); } catch (e2) {}
       if (localStorage.getItem('hkGoogleBuildings') === '1') {
         state.buildings = true; if (gmap.setTilt) gmap.setTilt(45);
@@ -419,7 +431,7 @@
     var el=document.createElement('div');el.className='hk-gvan';
     var rot=document.createElement('div');rot.className='hk-gvan-rot';rot.innerHTML=vanHtml({});el.appendChild(rot); /* van visible from first frame */
     var cur={lat:pos.lat,lng:pos.lng},target={lat:pos.lat,lng:pos.lng};
-    var curH=normalizeHeading(heading||0),targetH=curH,vanSig='',raf=null,lastT=0;
+    var curH=normalizeHeading(heading||0),targetH=curH,vanSig='',glideTimer=null,lastT=0,topEl=null; /* HEAT */
     var overlay=new maps.OverlayView();
     overlay.onAdd=function(){var panes=overlay.getPanes();(panes.overlayMouseTarget||panes.overlayLayer).appendChild(el);};
     overlay.onRemove=function(){if(el.parentNode)el.parentNode.removeChild(el);};
@@ -438,50 +450,66 @@
          it, front right — wrong). East rel=90 nose right.
          Photo + plate never rotate: upright/readable. */
       rot.style.transform='rotate(0deg)';
-      var _top=rot.querySelector('.hk-van-top');
-      if(_top) _top.style.transform='rotate('+(curH-mh).toFixed(1)+'deg)';
+      if(!topEl||!topEl.isConnected) topEl=rot.querySelector('.hk-van-top'); /* HEAT: no query per frame */
+      if(topEl) topEl.style.transform='rotate('+(curH-mh).toFixed(1)+'deg)';
     };
     overlay.setMap(gmap);
-    function step(t){
-      raf=null;var now=(typeof t==='number')?t:Date.now();
-      if(lastT&&now-lastT<47){raf=requestAnimationFrame(step);return;} /* HEAT3 20fps */
-      var dt=lastT?Math.min(100,Math.max(1,now-lastT)):16.7;lastT=now;
+    function step(){ /* HEAT: 100ms setTimeout gate (10fps), no rAF */
+      glideTimer=null;if(hkHeatOff()){lastT=0;return;}
+      var now=Date.now();
+      var dt=lastT?Math.min(250,Math.max(1,now-lastT)):100;lastT=now;
       var k=1-Math.exp(-dt/280);
       cur.lat+=(target.lat-cur.lat)*k;cur.lng+=(target.lng-cur.lng)*k;
       var dh=((targetH-curH+540)%360)-180;curH=normalizeHeading(curH+dh*(1-Math.exp(-dt/300)));
       overlay.draw();
       if(Math.abs(target.lat-cur.lat)>1e-7||Math.abs(target.lng-cur.lng)>1e-7||Math.abs(dh)>0.5)
-        raf=requestAnimationFrame(step);else lastT=0;
+        kick();else lastT=0;
     }
-    function kick(){if(!raf&&typeof requestAnimationFrame==='function')raf=requestAnimationFrame(step);else overlay.draw();}
+    function kick(){if(glideTimer||hkHeatOff())return; /* HEAT */
+      var wait=lastT?Math.max(0,100-(Date.now()-lastT)):0;
+      glideTimer=setTimeout(step,wait);}
     return {
       setPosition:function(p){if(p&&isFinite(p.lat)&&isFinite(p.lng)){target={lat:p.lat,lng:p.lng};kick();}},
       /* Follower drives van+camera from ONE smoothed position:
          exact set, no second lag, van stays centred. */
       setPositionExact:function(p,h){if(p&&isFinite(p.lat)&&isFinite(p.lng)){cur={lat:p.lat,lng:p.lng};target={lat:p.lat,lng:p.lng};
-        if(h!=null&&isFinite(Number(h))){curH=normalizeHeading(h);targetH=curH;} lastT=0;overlay.draw();}},
+        if(h!=null&&isFinite(Number(h))){curH=normalizeHeading(h);targetH=curH;}
+        if(glideTimer){clearTimeout(glideTimer);glideTimer=null;} lastT=0;overlay.draw();}}, /* HEAT: exact cancels glide */
       setHeading:function(h){if(h!=null&&isFinite(Number(h))){targetH=normalizeHeading(h);kick();}},
       setVan:function(van){if(!van)return;var sig=JSON.stringify([van.src||'',van.photo||'',van.car||'',van.name||'',van.mark||'',van.offline?1:0]); /* full photo: same-length new photo must still replace */
-        if(sig===vanSig)return;vanSig=sig;rot.innerHTML=vanHtml(van);overlay.draw();},
-      redraw:function(){overlay.draw();},
-      remove:function(){try{overlay.setMap(null);}catch(e){} if(el.parentNode)el.parentNode.removeChild(el);}
+        if(sig===vanSig)return;vanSig=sig;rot.innerHTML=vanHtml(van);topEl=null;overlay.draw();}, /* HEAT */
+      redraw:function(){overlay.draw();kick();}, /* HEAT: resume glide after pause */
+      resume:function(){overlay.draw();kick();},
+      remove:function(){if(glideTimer){clearTimeout(glideTimer);glideTimer=null;} /* HEAT: remove cancels */
+        try{overlay.setMap(null);}catch(e){} if(el.parentNode)el.parentNode.removeChild(el);}
     };
   }
   /* Smooth speed pill, same rolling number as base map. */
   function makeSpeedPill(parent){
     var el=document.createElement('div');el.className='hk-speed-pill';el.textContent='0 km/h';
     parent.appendChild(el);
-    var shown=0,target=0,raf=null,lastT=0;
-    function step(t){raf=null;var now=(typeof t==='number')?t:Date.now();
-      var dt=lastT?Math.min(100,Math.max(1,now-lastT)):16.7;lastT=now;
+    var shown=0,target=0,timer=null,lastT=0,lastText='0 km/h'; /* HEAT */
+    function write(){var t=Math.round(shown)+' km/h';
+      if(t!==lastText){lastText=t;el.textContent=t;}} /* HEAT: write only on change */
+    function step(){timer=null;if(hkHeatOff()){lastT=0;return;} /* HEAT: 100ms gate */
+      var now=Date.now();
+      var dt=lastT?Math.min(250,Math.max(1,now-lastT)):100;lastT=now;
       var want=shown+(target-shown)*(1-Math.exp(-dt/450));
       var maxStep=(target>shown?45:55)*dt/1000;
       shown+=Math.max(-maxStep,Math.min(maxStep,want-shown));
       if(Math.abs(target-shown)<0.4)shown=target;
-      el.textContent=Math.round(shown)+' km/h';
-      if(shown!==target)raf=requestAnimationFrame(step);else lastT=0;}
-    return {set:function(kmh){if(kmh==null||!isFinite(Number(kmh))){target=0;shown=0;el.textContent='';el.style.display='none';return;}el.style.display='';target=Math.min(160,Math.max(0,Number(kmh)));if(target<3){target=0;shown=0;el.textContent='0 km/h';} /* v8.0 sane speed */
-      if(!raf)raf=requestAnimationFrame(step);},el:el};
+      write();
+      if(shown!==target)kick();else lastT=0;}
+    function kick(){if(timer||hkHeatOff()||shown===target)return;
+      var wait=lastT?Math.max(0,100-(Date.now()-lastT)):0;
+      timer=setTimeout(step,wait);}
+    return {set:function(kmh){if(kmh==null||!isFinite(Number(kmh))){target=0;shown=0;
+        if(timer){clearTimeout(timer);timer=null;} lastT=0;lastText='';el.textContent='';el.style.display='none';return;}
+      el.style.display='';target=Math.min(160,Math.max(0,Number(kmh)));
+      if(target<3){target=0;shown=0;write();} /* v8.0 sane speed */
+      kick();},
+      stop:function(){if(timer){clearTimeout(timer);timer=null;} lastT=0;}, /* HEAT: pause/hidden */
+      el:el};
   }
 
   /* v7.2 place search: shop names (Al Manhal cosmetics etc) are
@@ -528,13 +556,13 @@
      (opts.sharedPlaces) — never on the customer viewer. */
   var HK_SHARED_ON=false, HK_SHARED_CACHE=[], HK_SHARED_AT=0;
   function hkSharedLoadT(){
-    if(!HK_SHARED_ON || typeof fetch!=='function') return;
-    if(Date.now()-HK_SHARED_AT<60000 && HK_SHARED_CACHE.length) return;
-    HK_SHARED_AT=Date.now();
+    if(!HK_SHARED_ON || typeof fetch!=='function' || hkHeatOff() || HK_SHARED_BUSY) return; /* HEAT */
+    if(Date.now()-HK_SHARED_AT<60000) return; /* HEAT: 60s throttle even when cache empty */
+    HK_SHARED_AT=Date.now(); HK_SHARED_BUSY=true;
     fetch('https://hk-cosmetics-live-default-rtdb.firebaseio.com/live/hk-shared-places-v1.json',
       { signal: (typeof AbortSignal!=='undefined' && AbortSignal.timeout) ? AbortSignal.timeout(10000) : undefined })
       .then(function(r){return r.ok?r.json():null;})
-      .then(function(j){ if(!j||typeof j!=='object') return; /* transient HTTP error: keep last good shared places, never wipe cache */
+      .then(function(j){ HK_SHARED_BUSY=false; if(!j||typeof j!=='object') return; /* HEAT */ /* transient HTTP error: keep last good shared places, never wipe cache */
         var list=[];
         Object.keys(j).forEach(function(k){var o=j[k];
           if(o&&o.name&&isFinite(Number(o.lat))&&isFinite(Number(o.lng))&&
@@ -544,7 +572,7 @@
         HK_SHARED_CACHE=list;
         try{localStorage.setItem('hk_shared_places_v1',JSON.stringify(list));}catch(e){}
         hkSharedDrawAll();
-      }).catch(function(){
+      }).catch(function(){ HK_SHARED_BUSY=false; /* HEAT */
         try{var _sc=JSON.parse(localStorage.getItem('hk_shared_places_v1')||'[]');
           HK_SHARED_CACHE=Array.isArray(_sc)?_sc.filter(function(pl){return pl&&pl.name&&isFinite(Number(pl.lat))&&isFinite(Number(pl.lng))&&Number(pl.lat)>22.4&&Number(pl.lat)<26.6&&Number(pl.lng)>51&&Number(pl.lng)<56.6;}).map(function(pl){pl.lat=Number(pl.lat);pl.lng=Number(pl.lng);pl.name=String(pl.name).slice(0,80);return pl;}):[];}catch(e){}
       });
@@ -802,20 +830,29 @@
   function hkSearchRouteLine(from, to) {
     if (!from || !to || !isFinite(from.lat) || !isFinite(from.lng) ||
         !isFinite(to.lat) || !isFinite(to.lng)) return Promise.resolve(null);
+    if (hkHeatOff()) return Promise.resolve(null); /* HEAT: no fetch while paused/hidden; resume redraws */
+    /* HEAT: min 8s between OSRM fetch starts, 15s failure backoff.
+       Early callers wait (queued) instead of fetching or dropping. */
+    var _now = Date.now();
+    var _wait = Math.max(HK_OSRM_LAST + 8000 - _now, HK_OSRM_BACKOFF_UNTIL - _now, 0);
+    if (_wait > 0) return new Promise(function (res) {
+      setTimeout(function () { res(hkSearchRouteLine(from, to)); }, _wait);
+    });
+    HK_OSRM_LAST = _now;
     var url = 'https://router.project-osrm.org/route/v1/driving/' +
       from.lng + ',' + from.lat + ';' + to.lng + ',' + to.lat +
       '?overview=full&geometries=geojson&steps=false&alternatives=2'; /* v25 */
     return hkFetchJson(url, null, 12000).then(function (j) { /* v22 long route must land, 6s abort = old line forever */
       var c = j && j.routes && j.routes[0] && j.routes[0].geometry &&
         j.routes[0].geometry.coordinates;
-      if (!c || c.length < 2) return null;
+      if (!c || c.length < 2) { HK_OSRM_BACKOFF_UNTIL = Date.now() + 15000; return null; } /* HEAT */
       var _alts = (j.routes || []).slice(1, 3).map(function (r) {
         return { min: Math.max(1, Math.round(r.duration / 60)),
                  pts: ((r.geometry && r.geometry.coordinates) || []).map(function (q) { return { lat: q[1], lng: q[0] }; }) };
       }).filter(function (a) { return a.pts.length > 1; });
       return { pts: c.map(function (q) { return { lat: q[1], lng: q[0] }; }),
                min: Math.max(1, Math.round(j.routes[0].duration / 60)), alts: _alts };
-    }).catch(function () { return null; }).then(function (r) {
+    }).catch(function () { HK_OSRM_BACKOFF_UNTIL = Date.now() + 15000; return null; }).then(function (r) { /* HEAT backoff */
       return (r && r.pts && r.pts.length > 1)
         ? { pts: r.pts, min: r.min, alts: r.alts || [], fallback: false }
         : { pts: [{ lat: from.lat, lng: from.lng }, { lat: to.lat, lng: to.lng }], alts: [], fallback: true };
@@ -903,12 +940,13 @@
     var REFRESH_MS = 240000, FLOOR_MS = 45000;
     var lastAt = 0, lastDest = null, busy = false, deniedUntil = 0, jamSeq = 0;
     var cache = {}; /* key -> {at, text, altMins} */
-    function show(t) { el.textContent = t; el.style.display = 'block'; }
+    function show(t) { if (el.textContent !== t) el.textContent = t; el.style.display = 'block'; } /* HEAT */
     function cacheKey(o, d) {
       return o.lat.toFixed(3) + ',' + o.lng.toFixed(3) + '>' +
              d.lat.toFixed(4) + ',' + d.lng.toFixed(4);
     }
     function osrmTotal(origin, dest, seq) {
+      if (hkHeatOff()) { busy = false; return; } /* HEAT: no fetch while paused/hidden */
       var url = 'https://router.project-osrm.org/route/v1/driving/' +
         origin.lng + ',' + origin.lat + ';' + dest.lng + ',' + dest.lat +
         '?overview=false&steps=false';
@@ -922,6 +960,7 @@
     return {
       hide: function () { el.style.display = 'none'; },
       update: function (maps, origin, dest, force) {
+        if (hkHeatOff()) return; /* HEAT: badge kept, no Routes/OSRM fetch while paused/hidden */
         if (typeof getCustomerEta === 'function') {
           var cm = null; try { cm = getCustomerEta(); } catch (e) {}
           if (cm != null && cm > 0) show(tt('jamToGo', { t: hkFmtMin(cm * 60) }));
@@ -1054,7 +1093,7 @@
           try{input.blur();}catch(e){} onPlace(p.lat,p.lng,p.name);});
         resBox.appendChild(b);});
       resBox.style.display='block';}
-    function go(){var q=input.value.trim();if(q.length<2){resBox.style.display='none';return;}
+    function go(){if(hkHeatOff())return; /* HEAT */ var q=input.value.trim();if(q.length<2){resBox.style.display='none';return;}
       if(hkIsMapLink(q)){
         var lp=hkLinkPlace(q);
         if(lp){resBox.style.display='none';try{input.blur();}catch(e){}
@@ -1137,7 +1176,7 @@
             state.mapType = t; save('hkGoogleMapType', t);
           } else if (t === 'traffic') {
             state.trafficOn = !state.trafficOn;
-            state.traffic.setMap(state.trafficOn ? g : null);
+            state.traffic.setMap((state.trafficOn && !document.hidden && state.visible !== false) ? g : null); /* HEAT */
             /* v8.9: off is this-session only; reopening = jam on */
             try { localStorage.removeItem('hkGoogleTraffic'); } catch (e3) {}
           } else if (t === 'buildings') {
@@ -1413,7 +1452,25 @@
       return out;
     }
     var altLines = [], altLabels = [], altTrafficMins = null; /* ETA fix: Google traffic mins for pills */
-    function drawAlts(opts) { /* v25 grey alternates + minute pills, tap choose */
+    var lastAltSig = null, lastAltOpts = null, lastPreSig = ''; /* HEAT */
+    function altSigOf(opts) { /* HEAT: sampled signature, cheap per message */
+      var parts = [altTrafficMins ? altTrafficMins.join(',') : ''];
+      ((opts && opts.alts) || []).forEach(function (a) {
+        if (!a || !a.pts || !a.pts.length) { parts.push('x'); return; }
+        var p = a.pts, s = a.min + '/' + p.length;
+        var step = Math.max(1, Math.floor(p.length / 16));
+        for (var i = 0; i < p.length; i += step)
+          s += ';' + Number(p[i].lat).toFixed(5) + ',' + Number(p[i].lng).toFixed(5);
+        var last = p[p.length - 1];
+        s += ';' + Number(last.lat).toFixed(5) + ',' + Number(last.lng).toFixed(5);
+        parts.push(s);
+      });
+      return parts.join('|');
+    }
+    function drawAlts(opts, force) { /* v25 grey alternates + minute pills, tap choose */
+      var _asig = altSigOf(opts); lastAltOpts = opts;
+      if (!force && _asig === lastAltSig) return; /* HEAT: signature BEFORE alt redraw */
+      lastAltSig = _asig;
       altLines.forEach(function (l) { try { l.setMap(null); } catch (e) {} });
       altLabels.forEach(function (l) { try { l.setMap(null); } catch (e) {} });
       altLines = []; altLabels = [];
@@ -1434,7 +1491,23 @@
     }
     function update(route, stops, opts) {
       opts = opts || {};
-      drawAlts(opts);
+      /* HEAT: per-message churn gate. Identical route+stops+alts
+         (sampled signature) = move head only, no clean/project/
+         alt redraw. Any real change misses the signature and the
+         full path below runs unchanged. */
+      if (route && route.length > 1 && !opts.clear && line) {
+        var _ps = route.length + '|' + JSON.stringify(stops || []) + '|' +
+          (opts.fallback ? 1 : 0) + (opts.rerouting ? 1 : 0) + (opts.color || '') +
+          '|' + altSigOf(opts);
+        var _step = Math.max(1, Math.floor(route.length / 24));
+        for (var _pi = 0; _pi < route.length; _pi += _step)
+          _ps += ';' + Number(route[_pi].lat).toFixed(5) + ',' + Number(route[_pi].lng).toFixed(5);
+        var _pl = route[route.length - 1];
+        _ps += ';' + Number(_pl.lat).toFixed(5) + ',' + Number(_pl.lng).toFixed(5);
+        if (_ps === lastPreSig) { lastAltOpts = opts; applyHead(); return; } /* HEAT */
+        lastPreSig = _ps;
+      } else if (!route || route.length <= 1 || opts.clear) lastPreSig = '';
+      if (opts.clear) drawAlts({ alts: [] }, true); else drawAlts(opts); /* HEAT */
       var pts = clean(route);
       /* v10.54 Jahid 2026-12-25: Jam line vanished on weak
          signal / GPS jump, Google line never does. Cause: every
@@ -1580,7 +1653,12 @@
       stopMarkers.length = list.length;
     }
     return { update: update, setHead: setHead,
-      setAltTrafficMins: function (mins) { altTrafficMins = (mins && mins.length) ? mins.slice() : null; },
+      setAltTrafficMins: function (mins) { /* HEAT: redraw pills only when mins really change */
+        var next = (mins && mins.length) ? mins.slice() : null;
+        if ((next ? next.join(',') : '') === (altTrafficMins ? altTrafficMins.join(',') : '')) return;
+        altTrafficMins = next;
+        if (lastAltOpts && lastAltOpts.alts && lastAltOpts.alts.length) drawAlts(lastAltOpts);
+      },
       count: function () { return stopMarkers.length; },
       hasLine: function () { return !!line; } };
   }
@@ -1596,19 +1674,23 @@
      jump-stop-jump. */
   function makeFollower(onFrame) {
     var cur = null, target = null, vel = { lat: 0, lng: 0 }, curVel = { lat: 0, lng: 0 }; /* v10.35 van's own continuous velocity */
-    var curH = 0, targetH = 0, lastFixT = 0, lastDistinctT = 0, raf = null, lastT = 0, active = false; /* v10.34 */
+    var curH = 0, targetH = 0, lastFixT = 0, lastDistinctT = 0, timer = null, lastT = 0, active = false; /* v10.34 */
+    var parkedSince = 0, lastSpeedKmh = null; /* HEAT */
     function distM(a, b) {
       var dy = (a.lat - b.lat) * 111320;
       var dx = (a.lng - b.lng) * 111320 * Math.cos(a.lat * Math.PI / 180);
       return Math.hypot(dx, dy);
     }
-    function kick() { if (active && !raf && typeof requestAnimationFrame === 'function') raf = requestAnimationFrame(step); }
-    function step(t) {
-      raf = null;
-      if (!active || !cur || !target) { lastT = 0; return; }
-      var now = (typeof t === 'number') ? t : Date.now();
-      if (lastT && now - lastT < 47) { raf = requestAnimationFrame(step); return; } /* HEAT3 20fps */
-      var dt = lastT ? Math.min(100, Math.max(1, now - lastT)) : 16.7; lastT = now;
+    function kick() { /* HEAT: setTimeout 100ms gate (10fps), no rAF */
+      if (!active || timer || hkHeatOff()) return;
+      var wait = lastT ? Math.max(0, 100 - (Date.now() - lastT)) : 0;
+      timer = setTimeout(step, wait);
+    }
+    function step() {
+      timer = null;
+      if (!active || !cur || !target || hkHeatOff()) { lastT = 0; return; } /* HEAT paused/hidden/manual-off */
+      var now = Date.now();
+      var dt = lastT ? Math.min(250, Math.max(1, now - lastT)) : 100; lastT = now;
       var ageRaw = Math.max((Date.now() - lastFixT) / 1000, 0);
       var age = ageRaw <= 2.8 ? ageRaw : 2.8 + 1.8 * (1 - Math.exp(-(ageRaw - 2.8) / 1.8)); /* v10.35 full-speed prediction through normal GPS gaps (was easing from 1.4s = van went slow, slight stick <1s); soft only after 2.8s, bounded +1.8s */
       var dAge = ageRaw <= 2.8 ? 1 : Math.exp(-(ageRaw - 2.8) / 1.8); /* predicted-point speed factor */
@@ -1632,12 +1714,29 @@
       var dh = ((targetH - curH + 540) % 360) - 180;
       curH = normalizeHeading(curH + dh * (1 - Math.exp(-dt / 600))); /* v10.33 rotate smooth, no shake */
       onFrame({ lat: cur.lat, lng: cur.lng }, curH);
-      if (ageRaw < 4 || distM(cur, pred) > 0.3 || Math.abs(dh) > 0.5) raf = requestAnimationFrame(step); /* v10.22 keep rolling through GPS gaps */
+      /* HEAT: stop when converged + parked (speed<1 km/h, dist<0.5m)
+         for >3s. Parked duplicate fixes no longer keep this alive
+         (fix() below does not kick when converged); a distinct fix
+         or recenter restarts it. Moving (vel>=1m/s) keeps rolling
+         through GPS gaps up to 6s, as before. */
+      var _velMs = Math.hypot(curVel.lat * 111320, curVel.lng * 111320 * Math.cos(cur.lat * Math.PI / 180));
+      var _speedEff = lastSpeedKmh != null ? lastSpeedKmh : _velMs * 3.6;
+      var _distPred = distM(cur, pred);
+      if (_speedEff < 1 && _distPred < 0.5 && Math.abs(dh) <= 0.5) {
+        if (!parkedSince) parkedSince = now;
+        if (now - parkedSince > 3000 || now - (lastDistinctT || lastFixT) > 3000) {
+          cur = { lat: pred.lat, lng: pred.lng };
+          vel = { lat: 0, lng: 0 }; curVel = { lat: 0, lng: 0 };
+          parkedSince = 0; lastT = 0; return; /* HEAT: fully stopped */
+        }
+      } else parkedSince = 0;
+      if ((_velMs >= 1 && ageRaw < 6) || _distPred > 0.3 || Math.abs(dh) > 0.5 || parkedSince) kick();
       else lastT = 0;
     }
     return {
       fix: function (p, heading, speedKmh) {
         if (!p || !isFinite(p.lat) || !isFinite(p.lng)) return;
+        if (speedKmh != null && isFinite(Number(speedKmh))) lastSpeedKmh = Number(speedKmh); /* HEAT */
         var now = Date.now();
         if (!cur) { cur = { lat: p.lat, lng: p.lng }; curH = targetH = normalizeHeading(heading || 0); }
         else if (target && lastFixT && distM(p, target) < 0.5) {
@@ -1654,7 +1753,11 @@
             kick(); return;
           }
           vel.lat *= 0.4; vel.lng *= 0.4; /* real stop: ease to the fix */
-          target = { lat: p.lat, lng: p.lng }; lastFixT = now; kick(); return;
+          target = { lat: p.lat, lng: p.lng }; lastFixT = now;
+          /* HEAT: parked duplicate must not resurrect a stopped
+             follower every tick; only kick if van is not converged. */
+          if (!cur || distM(cur, p) > 0.5) kick();
+          return;
         }
         else if (target && lastFixT) {
           var dt = (now - lastFixT) / 1000;
@@ -1695,7 +1798,7 @@
           var _dx = (p.lng - target.lng) * Math.cos(p.lat * Math.PI / 180);
           _mvB = normalizeHeading(Math.atan2(_dx, _dy) * 180 / Math.PI);
         }
-        if (!target || distM(p, target) >= 0.5) lastDistinctT = now; /* v10.34 */
+        if (!target || distM(p, target) >= 0.5) { lastDistinctT = now; parkedSince = 0; } /* v10.34 + HEAT */
         target = { lat: p.lat, lng: p.lng };
         if (_mvB != null && !(speedKmh != null && isFinite(Number(speedKmh)) && Number(speedKmh) < 3)) {
           targetH = _mvB;
@@ -1708,11 +1811,13 @@
       snap: function (p, heading) {
         if (!p || !isFinite(p.lat) || !isFinite(p.lng)) return;
         cur = { lat: p.lat, lng: p.lng }; target = { lat: p.lat, lng: p.lng };
-        vel = { lat: 0, lng: 0 }; curVel = { lat: 0, lng: 0 }; lastFixT = Date.now(); lastDistinctT = lastFixT; /* v10.34/v10.35 */
+        vel = { lat: 0, lng: 0 }; curVel = { lat: 0, lng: 0 }; lastFixT = Date.now(); lastDistinctT = lastFixT; parkedSince = 0; lastSpeedKmh = null; /* v10.34/v10.35 + HEAT */
         if (heading != null && isFinite(Number(heading))) { curH = targetH = normalizeHeading(heading); }
         onFrame({ lat: cur.lat, lng: cur.lng }, curH); kick();
       },
-      setActive: function (on) { active = !!on; if (active) kick(); },
+      setActive: function (on) { active = !!on; /* HEAT: off cancels pending frame at once */
+        if (!active && timer) { clearTimeout(timer); timer = null; lastT = 0; }
+        if (active) kick(); },
       current: function () { return cur; },
       heading: function () { return curH; } /* v9.1 smoothed heading for anchor */
     };
@@ -1737,6 +1842,7 @@
       target = z;
       if (timer) return;
       timer = setInterval(function () {
+        if (hkHeatOff()) { clearInterval(timer); timer = null; return; } /* HEAT */
         try {
           var cur = gmap.getZoom() || target;
           var d = target - cur;
@@ -1976,7 +2082,7 @@
               if(googleState.map.setHeading) googleState.map.setHeading(0); }catch(e){}
           }); }catch(e){}
         }
-        if(googleState.traffic) googleState.traffic.setMap(googleState.map);
+        if(googleState.traffic && !document.hidden && visible) googleState.traffic.setMap(googleState.map); /* HEAT */
       }catch(e){ return false; }
       return true;
     }
@@ -2023,7 +2129,7 @@
         { alts: searchAlts, onAlt: function (i2) { chooseSearchAlt(i2); } });
     }
     function drawSearchRoute() {
-      if (!searchRouteDest || fleetMode || !routeDrawer) return;
+      if (!searchRouteDest || fleetMode || !routeDrawer || !visible || hkHeatOff() || (searchRouteBusy && Date.now() - searchRouteAt < 20000)) return; /* HEAT */
       var dest = searchRouteDest, seq = ++searchRouteSeq;
       searchRouteAt = Date.now(); searchRouteBusy = true;
       var view = liveView(map, opts);
@@ -2031,6 +2137,7 @@
         if (seq !== searchRouteSeq || searchRouteDest !== dest || !r || !routeDrawer) { if (seq === searchRouteSeq) searchRouteBusy = false; return; } /* v22 busy must never stick */
         searchRouteBusy = false;
         searchRoutePts = r.pts; searchAlts = r.alts || []; searchMainMin = r.min || 0;
+        if (!visible || hkHeatOff()) return; /* HEAT: landed while hidden/closed; redraw on reopen */
         routeDrawer.update([liveView(map, opts)].concat(r.pts),
           [{ lat: dest.lat, lng: dest.lng, n: 1, name: dest.name || '', done: false }],
           { fallback: r.fallback, alts: searchAlts, onAlt: function (ai) { chooseSearchAlt(ai); } });
@@ -2060,7 +2167,7 @@
       if(fleetMode || !follow){ googleState.map.setZoom(Math.max(3,Math.min(20,_z))); if(fleetMode) setFollow(false); return; }
       googleState.map.setZoom(Math.max(FOLLOW_ZOOM_MIN,Math.min(FOLLOW_ZOOM_MAX,_z))); /* v10.27 hand zoom stays 300-500m ahead band */
       /* v10.27 +/- zoom: follow STAYS, NO snap (snap shook/stopped van); follower re-anchors next frame, map keeps moving */
-      zoomPauseUntil=0; if(!follow) setFollow(true); camCur=null;
+      zoomPauseUntil=0; if(!follow) setFollow(true); camCur=null; camSent=null; /* HEAT */
       try{ var _fp=follower&&follower.current(); if(_fp) camMove(googleState.map, navAnchor(googleState.map, overlay, _fp, follower.heading()), follower.heading()); }catch(e){} /* v10.28 van stays lower-third at new zoom, map keeps moving */ }
     zinBtn.addEventListener('click',function(){ zoomBtn(1); });
     zoutBtn.addEventListener('click',function(){ zoomBtn(-1); });
@@ -2084,8 +2191,12 @@
       follow = on;
       if (on && googleState) {
         try { var c0 = googleState.map.getCenter(); camCur = c0 ? { lat: c0.lat(), lng: c0.lng() } : null; } catch (e) { camCur = null; }
+        camSent = null; /* HEAT: next follow frame always moves camera */
       }
-      if (follower) follower.setActive(visible);
+      /* HEAT: manual mode deactivates follower/camera work entirely;
+         dotTick moves van (glide) + route head per tick instead. */
+      if (follower) follower.setActive(visible && on && !document.hidden);
+      if (!on && turnZoom) turnZoom.userZoom(); /* HEAT: stop turn-zoom interval */
       recenterBtn.classList.toggle('hk-show', !on && visible);
     }
     recenterBtn.addEventListener('click', function () {
@@ -2121,9 +2232,10 @@
         if (zoomStreet) {
           zoomGuardUntil = Date.now() + 800; userZoomed = false;
           googleState.map.setZoom(LIVE_ZOOM); /* v10.24 dot: 200-300m on van */
-          if (googleState.traffic) googleState.traffic.setMap(googleState.map);
+          if (googleState.traffic && !document.hidden) googleState.traffic.setMap(googleState.map); /* HEAT */
         }
         camCur = navAnchor(googleState.map, overlay, view, view.heading);
+        camSent = camCur; camSentH = view.heading; /* HEAT */
         googleState.map.setCenter(camCur); /* van lower-third at final zoom */
         if (typeof googleState.map.setHeading === 'function') {
           googleState.map.setHeading(view.heading);
@@ -2136,24 +2248,25 @@
       return { src: '', photo: imgs[0] ? imgs[0].src : '', /* base van = SVG + ONE photo img: photo was read as src and dropped */
         car: plate ? plate.textContent.trim() : '' };
     }
-    var camCur = null, camLastT = 0;
+    var camCur = null, camLastT = 0, camSent = null, camSentH = null; /* HEAT */
     var turnZoom = null;
     var follower = makeFollower(function (pos, heading) {
-      if (!visible || !googleState) return;
+      if (!visible || !googleState || document.hidden) return; /* HEAT */
       if (routeDrawer) routeDrawer.setHead(pos); /* v10.26 line attached to van */
       if (!follow) return;
       if (dot) dot.setPositionExact(pos, heading); /* van = smoothed pos */
       if (gesture.dragging || gesture.pinching || Date.now()<zoomPauseUntil) { camLastT = 0; return; } /* v9.3 pinch/zoom: never fight hand */
-      var now = Date.now();
-      var dt = camLastT ? Math.min(100, Math.max(1, now - camLastT)) : 16.7; camLastT = now;
-      camCur = navAnchor(googleState.map, overlay, pos, heading); /* v10.28 camera = same smoothed pos as van */
+      var anch = navAnchor(googleState.map, overlay, pos, heading); /* v10.28 camera = same smoothed pos as van */
+      if (hkCamSkip(camSent, anch, heading, camSentH)) return; /* HEAT: <2m/<1deg, no moveCamera */
+      camCur = anch; camSent = anch; camSentH = heading;
       camMove(googleState.map, camCur, heading); /* v10.28 map moves+rotates one frame */
     });
     function dotTick() {
-      if (!visible || !googleState) return;
+      if (!visible || !googleState || document.hidden) return; /* HEAT: hidden = paused */
       updateFleet(); /* v9.3 all drivers, online+offline */
       var view = liveView(map, opts);
       if(!fleetMode) follower.fix(view, view.heading, view.speed); /* fleet: camera never yanked */
+      if (!follow && routeDrawer) routeDrawer.setHead(view); /* HEAT: manual head per tick, follower off */
       /* v10.33 raw GPS head overwrote smoothed head = line shake; follower frame owns head */
       if(turnZoom && !fleetMode) turnZoom.update(opts.getTurnDist ? opts.getTurnDist() : (pendingRoute && pendingRoute.opts ? pendingRoute.opts.turnDistM : null));
       if (jamTime) { /* v10.36 jam minutes to next stop */
@@ -2187,9 +2300,9 @@
         try {
           /* v8.9 Google-like: jam lines on, street zoom (at city
              zoom the map looks stuck), van never off centre. */
-          if (googleState.trafficOn && googleState.traffic &&
+          if (googleState.trafficOn && googleState.traffic && visible && !document.hidden &&
               googleState.traffic.getMap() !== googleState.map)
-            googleState.traffic.setMap(googleState.map);
+            googleState.traffic.setMap(googleState.map); /* HEAT: never re-attach while hidden/closed */
           if (!fleetMode && !userZoomed && googleState.map.getZoom() < FOLLOW_ZOOM_MIN)
             googleState.map.setZoom(TRAFFIC_ZOOM); /* v9.2 user zoom-out (minus) must stay */
           var cc = googleState.map.getCenter();
@@ -2197,7 +2310,7 @@
           var dy = (anch.lat - cc.lat()) * 111320;
           var dx = (anch.lng - cc.lng()) * 111320 * Math.cos(view.lat * Math.PI / 180);
           if (Math.hypot(dx, dy) > 140) { /* v10.27 was 25m: guard snapped camera while driving = shake */
-            camCur = anch;
+            camCur = anch; camSent = anch; camSentH = follower.heading(); /* HEAT */
             camMove(googleState.map, camCur, follower.heading()); /* v10.29 heading too */
           }
         } catch (e) {}
@@ -2228,8 +2341,9 @@
       if (searchEl) searchEl.style.display = on ? '' : 'none';
       if (jamTime && !on) jamTime.hide(); /* v10.36 */
       gesture.touching = false; /* no stuck touch across open/close */
-      if (follower) follower.setActive(on);
-      if (googleState && googleState.traffic) { try { googleState.traffic.setMap(on && googleState.trafficOn ? googleState.map : null); } catch(e){} } /* v10.4 data: no traffic refresh while hidden */
+      if (follower) follower.setActive(on && follow && !document.hidden); /* HEAT */
+      if (!on) { if (speedPill && speedPill.stop) speedPill.stop(); if (turnZoom) turnZoom.userZoom(); } /* HEAT */
+      if (googleState && googleState.traffic) { try { googleState.traffic.setMap(on && googleState.trafficOn && !document.hidden ? googleState.map : null); } catch(e){} } /* v10.4 + HEAT */
       if (on) setFollow(!fleetMode); /* opening Traffic = explicit live view; fleet fits everyone */
       if (on && googleState) {
         /* The overlay was display:none; let Google measure it again. */
@@ -2238,11 +2352,34 @@
           try {
             window.google.maps.event.trigger(googleState.map, 'resize');
             if(fleetMode) fitFleetJam(); else centerOnDot(true); /* v9.9 all drivers in view */
+            /* HEAT: apply latest route/search line stored while closed/hidden */
+            if (searchRouteDest && searchRoutePts && routeDrawer)
+              routeDrawer.update([liveView(map, opts)].concat(searchRoutePts),
+                [{ lat: searchRouteDest.lat, lng: searchRouteDest.lng, n: 1, name: searchRouteDest.name || '', done: false }],
+                { alts: searchAlts, onAlt: function (ai) { chooseSearchAlt(ai); } });
+            else if (searchRouteDest && !searchRoutePts) drawSearchRoute();
+            else if (pendingRoute && routeDrawer)
+              routeDrawer.update(pendingRoute.route, pendingRoute.stops, pendingRoute.opts);
           } catch (e) {}
         }, 30);
       }
     }
 
+    document.addEventListener('visibilitychange', function () { /* HEAT: hidden = pause, visible = resume if open */
+      if (document.hidden) {
+        if (follower) follower.setActive(false);
+        if (speedPill && speedPill.stop) speedPill.stop();
+        if (turnZoom) turnZoom.userZoom();
+      } else if (visible) {
+        if (follower) follower.setActive(follow);
+        if (googleState && googleState.traffic && googleState.trafficOn)
+          try { googleState.traffic.setMap(googleState.map); } catch (e) {}
+        hkSharedLoadT(); /* HEAT: throttled */
+        if (searchRouteDest && !searchRoutePts) drawSearchRoute();
+        else if (pendingRoute && routeDrawer)
+          routeDrawer.update(pendingRoute.route, pendingRoute.stops, pendingRoute.opts);
+      }
+    });
     document.addEventListener('hk-google-auth-failure', function () {
       if (!visible) return;
       setVisible(false);
@@ -2362,6 +2499,11 @@
       isVisible: function () { return visible; },
       sync: function () { if(fleetMode){ setFollow(false); fitFleetJam(); } else { setFollow(true); centerOnDot(true); } },
       setRoute: function (route, stops, opts) {
+        if (!visible || document.hidden) { /* HEAT: store latest only, no drawer/fetch churn */
+          if (route && route.length > 1) pendingRoute = { route: route, stops: stops, opts: opts };
+          else if (!searchRouteDest) pendingRoute = { route: route, stops: stops, opts: opts };
+          return;
+        }
         /* v10.30: empty parent route must not erase the search
            line; a real delivery/nav route replaces it. */
         if (route && route.length > 1) {
@@ -2385,8 +2527,9 @@
             if (_adS < 20 && _adS < _offS - 10) { _onAltS = _aiS; break; }
           }
           if (_onAltS >= 0) chooseSearchAlt(_onAltS); /* v25 drove onto alternate */
-          else if (searchRoutePts && _busyOk && searchOffN >= 2 ||
-              (searchRoutePts && _busyOk && hkRouteOpposite(_sv, searchPrevPos, searchRoutePts))) {
+          else if (((searchRoutePts && _busyOk && searchOffN >= 2) ||
+              (searchRoutePts && _busyOk && hkRouteOpposite(_sv, searchPrevPos, searchRoutePts))) &&
+              Date.now() - searchRouteAt >= 8000) { /* HEAT: OSRM reroute floor 8s */
             searchOffN = 0; drawSearchRoute();
           }
           if (!searchPrevPos || hkDistToRouteM(_sv, [searchPrevPos]) >= 15)
@@ -2498,7 +2641,12 @@
          camera view. Follow ON pans to the van + heading; ANY
          hand drag/pinch/zoom turns follow OFF permanently until
          the ◎ button. Zoom is never set after initial centre. */
+      state.visible = true; /* HEAT: standalone starts visible; pause/hidden flips it */
+      if (document.hidden && state.traffic) try { state.traffic.setMap(null); } catch (e) {}
       var follow2 = true;
+      var paused2 = false, parentPaused2 = false, hiddenPaused2 = false, pendingMsg2 = null; /* HEAT */
+      var guardTimer2 = null; /* HEAT */
+      if (document.hidden) { hiddenPaused2 = true; paused2 = true; HK_PAUSED = true; state.visible = false; } /* HEAT: built hidden = paused, visible resumes */
       var gotRealFix2 = !!(view && view.real); /* v10.6 Dubai default is not the phone */
       if (!gotRealFix2) { try { state.map.setZoom(10); } catch (e) {} } /* no fix yet: area view, never Dubai street zoom as if the van were there */
       var manualPan2 = false; /* v10.2: hand drag stays until ◎ Back to live */
@@ -2512,17 +2660,18 @@
          The van appears only on the phone's real fix, any country. */
       var dot2Shown = gotRealFix2;
       if(!dot2Shown){ try{ dot2.remove(); }catch(e){} }
-      var camCur2 = null, camLastT2 = 0;
+      var camCur2 = null, camLastT2 = 0, camSent2 = null, camSentH2 = null; /* HEAT */
       var turnZoom2 = makeTurnZoom(state.map, function(){ return follow2; });
       var follower2 = makeFollower(function (pos, heading) {
+        if (paused2 || document.hidden) return; /* HEAT */
         if (routeDrawer2) routeDrawer2.setHead(pos); /* v10.26 line attached */
         if (!follow2) return;
         dot2.setPositionExact(pos, heading); /* van = smoothed pos */
         if (gesture2.dragging || gesture2.pinching) { camLastT2 = 0; return; } /* v9.2 */
-        var now = Date.now();
-        var dt = camLastT2 ? Math.min(100, Math.max(1, now - camLastT2)) : 16.7; camLastT2 = now;
         lastHeading2 = heading;
-        camCur2 = navAnchor(state.map, container, pos, heading); /* v10.28 camera = same smoothed pos as van */
+        var anch2f = navAnchor(state.map, container, pos, heading); /* v10.28 camera = same smoothed pos as van */
+        if (hkCamSkip(camSent2, anch2f, heading, camSentH2)) return; /* HEAT: <2m/<1deg */
+        camCur2 = anch2f; camSent2 = anch2f; camSentH2 = heading;
         camMove(state.map, camCur2, heading); /* v10.28 map moves+rotates one frame */
       });
       follower2.setActive(true);
@@ -2548,7 +2697,7 @@
           { alts: searchAlts2, onAlt: function (i2) { chooseSearchAlt2(i2); } });
       }
       function drawSearchRoute2() {
-        if (!searchRouteDest2 || !gotRealFix2) return;
+        if (!searchRouteDest2 || !gotRealFix2 || paused2 || document.hidden || (searchRouteBusy2 && Date.now() - searchRouteAt2 < 20000)) return; /* HEAT */
         var dest = searchRouteDest2, seq = ++searchRouteSeq2;
         searchRouteAt2 = Date.now(); searchRouteBusy2 = true;
         hkSearchRouteLine({ lat: lastPos.lat, lng: lastPos.lng }, dest)
@@ -2556,6 +2705,7 @@
             if (seq !== searchRouteSeq2 || searchRouteDest2 !== dest || !r) { if (seq === searchRouteSeq2) searchRouteBusy2 = false; return; } /* v22 busy must never stick */
             searchRouteBusy2 = false;
             searchRoutePts2 = r.pts; searchAlts2 = r.alts || []; searchMainMin2 = r.min || 0;
+            if (paused2 || document.hidden) return; /* HEAT: landed while paused; resume redraws */
             routeDrawer2.update([{ lat: lastPos.lat, lng: lastPos.lng }].concat(r.pts),
               [{ lat: dest.lat, lng: dest.lng, n: 1, name: dest.name || '', done: false }],
               { fallback: r.fallback, alts: searchAlts2, onAlt: function (ai) { chooseSearchAlt2(ai); } });
@@ -2598,7 +2748,11 @@
         follow2 = on;
         if (on) {
           try { var c0 = state.map.getCenter(); camCur2 = c0 ? { lat: c0.lat(), lng: c0.lng() } : null; } catch (e) { camCur2 = null; }
-          follower2.setActive(true);
+          camSent2 = null; /* HEAT */
+          follower2.setActive(!paused2 && !document.hidden); /* HEAT */
+        } else {
+          follower2.setActive(false); /* HEAT: manual = no follower/camera work */
+          turnZoom2.userZoom(); /* HEAT: stop turn-zoom interval */
         }
         recenter2.classList.toggle('hk-show', !on);
         try { window.parent.postMessage(
@@ -2614,7 +2768,7 @@
            follow band clamp made +/- do nothing when inspecting */
         if(!follow2 || manualPan2){ state.map.setZoom(Math.max(3,Math.min(20,(state.map.getZoom()||LIVE_ZOOM)+d))); return; }
         state.map.setZoom(Math.max(FOLLOW_ZOOM_MIN,Math.min(FOLLOW_ZOOM_MAX,(state.map.getZoom()||LIVE_ZOOM)+d))); /* v10.27 300-500m ahead band */
-        if(follow2 && !manualPan2){ camCur2=null;
+        if(follow2 && !manualPan2){ camCur2=null; camSent2=null; /* HEAT */
           try{ var _fp2=follower2.current(); if(_fp2) camMove(state.map, navAnchor(state.map, container, _fp2, follower2.heading()), follower2.heading()); }catch(e){}
         } }; /* v10.28 +/- zoom: follow stays, van lower-third, map+van keep moving */
       function centerOnDot2(heading, zoomStreet) {
@@ -2624,9 +2778,10 @@
           if (zoomStreet) {
             zoomGuard2Until = Date.now() + 800; userZoomed2 = false;
             state.map.setZoom(LIVE_ZOOM); /* v10.24 dot: 200-300m on van */
-            if (state.traffic) state.traffic.setMap(state.map);
+            if (state.traffic && !paused2 && !document.hidden) state.traffic.setMap(state.map); /* HEAT */
           }
           camCur2 = navAnchor(state.map, container, lastPos, lastHeading2);
+          camSent2 = camCur2; camSentH2 = lastHeading2; /* HEAT */
           state.map.setCenter(camCur2); /* van lower-third at final zoom */
           if (heading != null && typeof state.map.setHeading === 'function') {
             state.map.setHeading(normalizeHeading(heading));
@@ -2768,6 +2923,60 @@
       maps.event.addListener(state.map, 'zoom_changed', function () { if (Date.now() > zoomGuard2Until && !turnZoom2.animating()) { userZoomed2 = true; } }); /* v10.28 pinch zoom: follow stays, NO clamp fight */
       /* zoom never set programmatically => any zoom change = hand */
       /* zoom_changed also fires on fullscreen resize: never kill follow (van would drive off). Drag/pinch-drag handled by watchManual/dragstart. */
+      /* HEAT: true pause. Parent hk-traffic-pause and document.hidden
+         both stop follower, guard interval, speed pill, turn-zoom,
+         traffic layer and all new fetches (HK_PAUSED/hkHeatOff);
+         GPS/route messages store latest only. Resume (parent resume
+         and/or visible, whichever source cleared last) restarts
+         everything and processes the stored latest message once. */
+      function startGuard2() {
+        if (guardTimer2 || paused2) return;
+        guardTimer2 = setInterval(function () { /* HEAT: 700ms -> 2000ms */
+          if (standaloneFailed || paused2 || document.hidden) return; /* HEAT */
+          if (gesture2.touching && Date.now() - (gesture2.touchAt || 0) > 2500)
+            { gesture2.touching = false; gesture2.dragging = false; gesture2.pinching = false; }
+          if (gesture2.dragging || gesture2.pinching) return;
+          try {
+            if (follow2) {
+              var cc3 = state.map.getCenter();
+              if (cc3) {
+                var anch3 = navAnchor(state.map, container, lastPos, lastHeading2);
+                var dy3 = (anch3.lat - cc3.lat()) * 111320;
+                var dx3 = (anch3.lng - cc3.lng()) * 111320 * Math.cos(lastPos.lat * Math.PI / 180);
+                if (Math.hypot(dx3, dy3) > 140) { camCur2 = anch3; camSent2 = anch3; camSentH2 = lastHeading2; camMove(state.map, camCur2, lastHeading2); }
+              }
+            }
+          } catch (e) {}
+        }, 2000);
+      }
+      function stopGuard2() { if (guardTimer2) { clearInterval(guardTimer2); guardTimer2 = null; } }
+      function applyPause2() {
+        var eff = parentPaused2 || hiddenPaused2;
+        if (eff && !paused2) {
+          paused2 = true; HK_PAUSED = true; state.visible = false;
+          try { if (state.traffic) state.traffic.setMap(null); } catch (e) {}
+          follower2.setActive(false);
+          if (speedPill2 && speedPill2.stop) speedPill2.stop();
+          turnZoom2.userZoom();
+          stopGuard2();
+        } else if (!eff && paused2) {
+          paused2 = false; HK_PAUSED = false; state.visible = true;
+          try { if (state.trafficOn && state.traffic && !document.hidden) state.traffic.setMap(state.map); } catch (e) {}
+          startGuard2();
+          if (dot2 && dot2.resume) dot2.resume();
+          hkSharedLoadT(); /* HEAT: throttled/in-flight guarded */
+          if (searchRouteDest2 && searchRoutePts2)
+            routeDrawer2.update([{ lat: lastPos.lat, lng: lastPos.lng }].concat(searchRoutePts2),
+              [{ lat: searchRouteDest2.lat, lng: searchRouteDest2.lng, n: 1, name: searchRouteDest2.name || '', done: false }],
+              { alts: searchAlts2, onAlt: function (ai) { chooseSearchAlt2(ai); } });
+          else if (searchRouteDest2 && !searchRoutePts2) drawSearchRoute2();
+          if (follow2) follower2.setActive(true);
+          var pm = pendingMsg2; pendingMsg2 = null;
+          if (pm) onStandaloneMessage({ source: window.parent, data: pm }); /* latest only, once */
+        }
+      }
+      function onVisChange2() { hiddenPaused2 = !!document.hidden; applyPause2(); } /* HEAT */
+      document.addEventListener('visibilitychange', onVisChange2);
       function onStandaloneMessage(event) {
         if (standaloneFailed) return; /* dead map: GPS must not drive it */
         if (event.source !== window.parent) return;
@@ -2775,8 +2984,8 @@
         if (!data) return;
         /* Old camera-sync messages are ignored completely. */
         if (data.type === 'hk-traffic-view') return;
-        if (data.type === 'hk-traffic-pause') { state.visible=false; try { if (state.traffic) state.traffic.setMap(null); } catch(e){} return; } /* HEAT */ /* v10.4 data */
-        if (data.type === 'hk-traffic-resume') { state.visible=true; try { if (state.trafficOn && state.traffic) state.traffic.setMap(state.map); } catch(e){} return; }
+        if (data.type === 'hk-traffic-pause') { parentPaused2 = true; applyPause2(); return; } /* HEAT: true pause */
+        if (data.type === 'hk-traffic-resume') { parentPaused2 = false; applyPause2(); return; } /* HEAT: resume if not hidden */
         if (data.type === 'hk-traffic-clear-places') {
           try { localStorage.removeItem('hk_shared_places_v1'); } catch(e) {}
           try { localStorage.removeItem('hk_recent_places'); } catch(e) {}
@@ -2793,6 +3002,7 @@
         if (data.type !== 'hk-traffic-gps' &&
             data.type !== 'hk-traffic-recenter' &&
             data.type !== 'hk-traffic-route') return;
+        if (paused2) { pendingMsg2 = data; return; } /* HEAT: store latest only, no processing */
         /* Delivery route line + numbered stops, updated live with
            every GPS message from the parent. */
         if (data.route || data.stops) {
@@ -2839,8 +3049,9 @@
                 if (_ad2 < 20 && _ad2 < _offS2 - 10) { _onAlt2 = _ai2; break; }
               }
               if (_onAlt2 >= 0) chooseSearchAlt2(_onAlt2);
-              else if ((searchRoutePts2 && _busyOk2 && searchOffN2 >= 2) ||
-                  (searchRoutePts2 && _busyOk2 && hkRouteOpposite(_cur2, searchPrevPos2, searchRoutePts2))) {
+              else if (((searchRoutePts2 && _busyOk2 && searchOffN2 >= 2) ||
+                  (searchRoutePts2 && _busyOk2 && hkRouteOpposite(_cur2, searchPrevPos2, searchRoutePts2))) &&
+                  Date.now() - searchRouteAt2 >= 8000) { /* HEAT: OSRM reroute floor 8s */
                 searchOffN2 = 0; drawSearchRoute2();
               }
             }
@@ -2863,6 +3074,7 @@
           /* v10.33 raw head removed: follower smoothed head only */
           if (searchRouteDest2 && !searchRoutePts2) drawSearchRoute2(); /* v10.30 */
           if (!follow2 && dot2) { dot2.setPosition(lastPos); dot2.setHeading(data.heading); }
+          if (!follow2 && routeDrawer2) routeDrawer2.setHead(lastPos); /* HEAT: manual head per message, follower off */
           if ((firstReal2 || bigJump2) && !pinPos && !manualPan2) { /* v10.16 manual view never yanked */
             /* v10.6 first real fix / new country: street zoom on
                the phone wherever it is, even if he had zoomed
@@ -2894,16 +3106,16 @@
         if (follow2 && !gesture2.dragging && !gesture2.pinching) {
           try {
             /* v8.9 Google-like: jam lines on, street zoom, centred */
-            if (state.trafficOn && state.traffic &&
+            if (state.trafficOn && state.traffic && !paused2 && !document.hidden &&
                 state.traffic.getMap() !== state.map)
-              state.traffic.setMap(state.map);
+              state.traffic.setMap(state.map); /* HEAT: never re-attach while paused/hidden */
             if (!userZoomed2 && state.map.getZoom() < FOLLOW_ZOOM_MIN) state.map.setZoom(LIVE_ZOOM); /* v10.27 follow zoom band */
             var cc2 = state.map.getCenter();
             var anch2 = navAnchor(state.map, container, follower2.current() || lastPos, lastHeading2); /* v10.33 */
             var dy2 = (anch2.lat - cc2.lat()) * 111320;
             var dx2 = (anch2.lng - cc2.lng()) * 111320 * Math.cos(lastPos.lat * Math.PI / 180);
             if (Math.hypot(dx2, dy2) > 140) { /* v10.27 no camera snap while driving */
-              camCur2 = anch2;
+              camCur2 = anch2; camSent2 = anch2; camSentH2 = lastHeading2; /* HEAT */
               camMove(state.map, camCur2, lastHeading2); /* v10.29 heading too */
             }
           } catch (e) {}
@@ -2913,28 +3125,11 @@
       setFollow2(true); /* start following: ◎ hidden, van centred */
       /* v10.16: guard only keeps camera centred while following;
          manual view is never pulled back to live. */
-      var guardTimer2 = setInterval(function () {
-        if (standaloneFailed) return;
-        /* v10.28 stale clear FIRST: stuck pinch froze camera forever
-           (old order returned before this check could ever run). */
-        if (gesture2.touching && Date.now() - (gesture2.touchAt || 0) > 2500)
-          { gesture2.touching = false; gesture2.dragging = false; gesture2.pinching = false; }
-        if (gesture2.dragging || gesture2.pinching) return;
-        try {
-          if (follow2) {
-            var cc3 = state.map.getCenter();
-            if (cc3) {
-              var anch3 = navAnchor(state.map, container, lastPos, lastHeading2);
-              var dy3 = (anch3.lat - cc3.lat()) * 111320;
-              var dx3 = (anch3.lng - cc3.lng()) * 111320 * Math.cos(lastPos.lat * Math.PI / 180);
-              if (Math.hypot(dx3, dy3) > 140) { camCur2 = anch3; camMove(state.map, camCur2, lastHeading2); } /* v10.29 heading too */
-            }
-          }
-        } catch (e) {}
-      }, 700);
+      startGuard2(); /* HEAT: guard 2000ms, stopped while paused/hidden */
       standaloneTeardown = function () {
         window.removeEventListener('message', onStandaloneMessage);
-        if (guardTimer2) { clearInterval(guardTimer2); guardTimer2 = null; }
+        document.removeEventListener('visibilitychange', onVisChange2); /* HEAT */
+        stopGuard2(); pendingMsg2 = null; paused2 = false; HK_PAUSED = false; /* HEAT */
         try { follower2.setActive(false); } catch (e) {}
         try { turnZoom2.userZoom(); } catch (e) {} /* stops its interval */
         searchRouteSeq2++; searchRouteBusy2 = false; /* in-flight route draw lands nowhere */
