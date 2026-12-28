@@ -315,6 +315,24 @@
      parent pause; document.hidden pauses the same way. All loops
      below are setTimeout-gated to 100ms (10fps), never rAF 60/s. */
   var HK_PAUSED = false, HK_OSRM_LAST = 0, HK_OSRM_BACKOFF_UNTIL = 0, HK_SHARED_BUSY = false;
+  /* v10.71 eco: thermal from parent (Android status: 2=moderate,
+     3=severe). Glide/follower gate 100ms normal (10fps), 125ms
+     moderate (8fps), 200ms severe (5fps). Severe also forces the
+     Google TrafficLayer OFF (wrapper below blocks every re-attach
+     until thermal drops; ETA badge/line/van keep working). */
+  var HK_THERMAL = 0, HK_TRAFFIC_STATES = [];
+  function hkGlideMs() { return HK_THERMAL >= 3 ? 200 : (HK_THERMAL >= 2 ? 125 : 100); }
+  function hkSetThermal(level) {
+    var v = Number(level) || 0;
+    if (v === HK_THERMAL) return;
+    HK_THERMAL = v;
+    HK_TRAFFIC_STATES.forEach(function (st) {
+      try {
+        if (HK_THERMAL >= 3) st.traffic.setMap(null);
+        else if (st.trafficOn && !document.hidden && st.visible !== false) st.traffic.setMap(st.map);
+      } catch (e) {}
+    });
+  }
   function hkHeatOff() { return HK_PAUSED || document.hidden; }
   function hkCamSkip(last, center, heading, lastHeading) {
     if (!last || !center) return false;
@@ -381,8 +399,11 @@
     try{ if(gmap.setHeadingInteractionEnabled) gmap.setHeadingInteractionEnabled(true); }catch(e){}
     try{ if(gmap.setTiltInteractionEnabled) gmap.setTiltInteractionEnabled(true); }catch(e){}
     var traffic = new maps.TrafficLayer({ autoRefresh: false }) /* v10.7 data: manual 5-min refresh below */;
+    var _trafficSetMap = traffic.setMap.bind(traffic);
+    traffic.setMap = function (m) { _trafficSetMap(HK_THERMAL >= 3 ? null : m); }; /* v10.71 eco: severe heat = traffic layer off, no re-attach */
     traffic.setMap(document.hidden ? null : gmap); /* HEAT: no layer while hidden */
     var state = { map: gmap, traffic: traffic, trafficOn: true, buildings: false, mapType: 'default' };
+    HK_TRAFFIC_STATES.push(state); /* v10.71 eco: thermal restore registry */
     try {
       var saved = localStorage.getItem('hkGoogleMapType');
       if (saved === 'satellite') { gmap.setMapTypeId('hybrid'); state.mapType = saved; }
@@ -402,6 +423,7 @@
     /* Dead-map teardown (auth failure): no interval/listener may
        keep refreshing a map nobody can use. Idempotent. */
     state.destroy = function(){
+      var _ti = HK_TRAFFIC_STATES.indexOf(state); if (_ti >= 0) HK_TRAFFIC_STATES.splice(_ti, 1); /* v10.71 eco */
       clearInterval(trafficTimer);
       document.removeEventListener('visibilitychange', onTrafficVisChange);
       try { traffic.setMap(null); } catch (e) {}
@@ -466,7 +488,7 @@
         kick();else lastT=0;
     }
     function kick(){if(glideTimer||hkHeatOff())return; /* HEAT */
-      var wait=lastT?Math.max(0,100-(Date.now()-lastT)):0;
+      var wait=lastT?Math.max(0,hkGlideMs()-(Date.now()-lastT)):0; /* v10.71 eco */
       glideTimer=setTimeout(step,wait);}
     return {
       setPosition:function(p){if(p&&isFinite(p.lat)&&isFinite(p.lng)){target={lat:p.lat,lng:p.lng};kick();}},
@@ -501,7 +523,7 @@
       write();
       if(shown!==target)kick();else lastT=0;}
     function kick(){if(timer||hkHeatOff()||shown===target)return;
-      var wait=lastT?Math.max(0,100-(Date.now()-lastT)):0;
+      var wait=lastT?Math.max(0,hkGlideMs()-(Date.now()-lastT)):0; /* v10.71 eco */
       timer=setTimeout(step,wait);}
     return {set:function(kmh){if(kmh==null||!isFinite(Number(kmh))){target=0;shown=0;
         if(timer){clearTimeout(timer);timer=null;} lastT=0;lastText='';el.textContent='';el.style.display='none';return;}
@@ -833,10 +855,10 @@
     if (!from || !to || !isFinite(from.lat) || !isFinite(from.lng) ||
         !isFinite(to.lat) || !isFinite(to.lng)) return Promise.resolve(null);
     if (hkHeatOff()) return Promise.resolve(null); /* HEAT: no fetch while paused/hidden; resume redraws */
-    /* HEAT: min 8s between OSRM fetch starts, 15s failure backoff.
+    /* v10.71 eco: min 15s between OSRM fetch starts, 15s failure backoff.
        Early callers wait (queued) instead of fetching or dropping. */
     var _now = Date.now();
-    var _wait = Math.max(HK_OSRM_LAST + 8000 - _now, HK_OSRM_BACKOFF_UNTIL - _now, 0);
+    var _wait = Math.max(HK_OSRM_LAST + 15000 - _now, HK_OSRM_BACKOFF_UNTIL - _now, 0);
     if (_wait > 0) return new Promise(function (res) {
       setTimeout(function () { res(hkSearchRouteLine(from, to)); }, _wait);
     });
@@ -1904,7 +1926,7 @@
     }
     function kick() { /* HEAT: setTimeout 100ms gate (10fps), no rAF */
       if (!active || timer || hkHeatOff()) return;
-      var wait = lastT ? Math.max(0, 100 - (Date.now() - lastT)) : 0;
+      var wait = lastT ? Math.max(0, hkGlideMs() - (Date.now() - lastT)) : 0; /* v10.71 eco */
       timer = setTimeout(step, wait);
     }
     function step() {
@@ -2076,9 +2098,9 @@
           var cur = gmap.getZoom() || target;
           var d = target - cur;
           if (Math.abs(d) < 0.06) { gmap.setZoom(target); clearInterval(timer); timer = null; return; }
-          gmap.setZoom(cur + Math.max(-0.12, Math.min(0.12, d * 0.35)));
+          gmap.setZoom(cur + Math.max(-0.24, Math.min(0.24, d * 0.55))); /* v10.71 eco: 100ms gate, same zoom speed */
         } catch (e) { clearInterval(timer); timer = null; }
-      }, 50);
+      }, 100); /* v10.71 eco: turn-zoom max 10fps */
     }
     return {
       update: function (distM) {
@@ -2769,7 +2791,7 @@
           if (_onAltS >= 0) chooseSearchAlt(_onAltS); /* v25 drove onto alternate */
           else if (((searchRoutePts && _busyOk && searchOffN >= 2) ||
               (searchRoutePts && _busyOk && hkRouteOpposite(_sv, searchPrevPos, searchRoutePts))) &&
-              Date.now() - searchRouteAt >= 8000) { /* HEAT: OSRM reroute floor 8s */
+              Date.now() - searchRouteAt >= 15000) { /* v10.71 eco: OSRM reroute floor 15s */
             searchOffN = 0; drawSearchRoute();
           }
           if (!searchPrevPos || hkDistToRouteM(_sv, [searchPrevPos]) >= 15)
@@ -3232,8 +3254,9 @@
         if (!data) return;
         /* Old camera-sync messages are ignored completely. */
         if (data.type === 'hk-traffic-view') return;
+        if (data.type === 'hk-traffic-thermal') { hkSetThermal(data.thermal); return; } /* v10.71 eco */
         if (data.type === 'hk-traffic-pause') { parentPaused2 = true; applyPause2(); return; } /* HEAT: true pause */
-        if (data.type === 'hk-traffic-resume') { parentPaused2 = false; applyPause2(); return; } /* HEAT: resume if not hidden */
+        if (data.type === 'hk-traffic-resume') { if (data.thermal != null) hkSetThermal(data.thermal); parentPaused2 = false; applyPause2(); return; } /* HEAT: resume if not hidden */
         if (data.type === 'hk-traffic-clear-places') {
           try { localStorage.removeItem('hk_shared_places_v1'); } catch(e) {}
           try { localStorage.removeItem('hk_recent_places'); } catch(e) {}
@@ -3247,6 +3270,7 @@
           if (pinDeleteRow) pinDeleteRow.style.display = '';
           return;
         }
+        if (data.thermal != null) hkSetThermal(data.thermal); /* v10.71 eco: thermal rides GPS/recenter */
         if (data.type !== 'hk-traffic-gps' &&
             data.type !== 'hk-traffic-recenter' &&
             data.type !== 'hk-traffic-route') return;
@@ -3299,7 +3323,7 @@
               if (_onAlt2 >= 0) chooseSearchAlt2(_onAlt2);
               else if (((searchRoutePts2 && _busyOk2 && searchOffN2 >= 2) ||
                   (searchRoutePts2 && _busyOk2 && hkRouteOpposite(_cur2, searchPrevPos2, searchRoutePts2))) &&
-                  Date.now() - searchRouteAt2 >= 8000) { /* HEAT: OSRM reroute floor 8s */
+                  Date.now() - searchRouteAt2 >= 15000) { /* v10.71 eco: OSRM reroute floor 15s */
                 searchOffN2 = 0; drawSearchRoute2();
               }
             }
