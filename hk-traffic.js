@@ -1815,8 +1815,8 @@
       /* v10.98 chord behind12->ahead30: stable tangent, slight
          turn anticipation; 25m-ahead-only swung on dense points */
       var a, b;
-      if (dir >= 0) { a = pointAt(Math.max(0, s - 12)); b = pointAt(Math.min(total, s + 30)); }
-      else { a = pointAt(Math.min(total, s + 12)); b = pointAt(Math.max(0, s - 30)); }
+      if (dir >= 0) { a = pointAt(Math.max(0, s - 15)); b = pointAt(Math.min(total, s + 18)); } /* v10.99 nose on road, no early turn */
+      else { a = pointAt(Math.min(total, s + 15)); b = pointAt(Math.max(0, s - 18)); }
       if (distM(a, b) < 0.5) return dispHeading;
       return normalizeHeading(Math.atan2((b.lng - a.lng) * Math.cos(a.lat * Math.PI / 180), b.lat - a.lat) * 180 / Math.PI);
     }
@@ -1869,9 +1869,9 @@
         var speedFactor = ageRaw <= 2.8 ? 1 : Math.exp(-(ageRaw - 2.8) / 1.8);
         var targetS = Math.max(0, Math.min(total, sFix + dir * speedMs * (effAge + 1.2))); /* v10.96 +0.9s lead cancels fix-filter lag, van at real place */
         var err = targetS - sDisp;
-        var maxCorr = Math.max(1, Math.min(1.8, speedMs * 0.15 + 1)); /* v10.96 err is mostly GPS noise: barely chase it */
+        var maxCorr = Math.max(2.5, Math.min(6, speedMs * 0.35 + 1.5)); /* v10.99 cap 1.8 = van crawled slow after turn/reroute, real speed never reached */
         rate = dir * speedMs * speedFactor +
-          Math.max(-maxCorr, Math.min(maxCorr, err / 1.4)); /* v10.96 slow ease, follower spring is the one integrator */
+          Math.max(-maxCorr, Math.min(maxCorr, err / 0.9)); /* v10.99 */
         if (dir >= 0) rate = Math.max(rate, -2.5); else rate = Math.min(rate, 2.5); /* no visible reverse */
         sDisp = Math.max(0, Math.min(total, sDisp + rate * h));
       }
@@ -1963,7 +1963,7 @@
            from its dead-reckoned prediction instead of teleporting */
         if (active && !geomChanged && dtRaw >= 0.4 && dtRaw <= 4 && speedMs > 1) {
           var _predS = sFix + dir * speedMs * dtRaw;
-          sFix = _predS + 0.4 * (pr.s - _predS);
+          sFix = _predS + 0.55 * (pr.s - _predS); /* v10.99 0.4 lagged van behind real place */
         } else sFix = pr.s;
         prevSFix = pr.s;
         var dhSeg = (pr.segHeading != null && gpsHeading != null) ?
@@ -2047,7 +2047,7 @@
          then surge. Critically-damped spring (tau 750ms) with
          velocity feed-forward: van velocity itself is continuous,
          a fix can only bend it gradually. Same pos drives camera. */
-      var tau = 520, /* v10.96 ONE dead-reckoning integrator: snap/fix = measurement, this spring alone moves van+camera */ /* v10.94 snap posAt already smooth: light spring only, no triple lag */ steps /* v10.38 van a bit faster, critically damped smooth */ /* v10.37 Jahid: van too slow; spring quicker to real speed, still critically damped = smooth, no stick/surge */ = Math.max(1, Math.ceil(dt / 16.7)), h = dt / steps;
+      var tau = (snap && snap.pos) ? 240 : 520, /* v10.99 snap already dead-reckons smooth; tau520 on top = double lag, van slow vs real 50km/h. No-snap keeps 520 anti-shake */ /* v10.94 snap posAt already smooth: light spring only, no triple lag */ steps /* v10.38 van a bit faster, critically damped smooth */ /* v10.37 Jahid: van too slow; spring quicker to real speed, still critically damped = smooth, no stick/surge */ = Math.max(1, Math.ceil(dt / 16.7)), h = dt / steps;
       for (var i = 0; i < steps; i++) {
         var aLat = (pred.lat - cur.lat) * 1000000 / (tau * tau) + 2 * (velEffLat - curVel.lat) * 1000 / tau;
         var aLng = (pred.lng - cur.lng) * 1000000 / (tau * tau) + 2 * (velEffLng - curVel.lng) * 1000 / tau;
@@ -2495,7 +2495,7 @@
         { alts: searchAlts, onAlt: function (i2) { chooseSearchAlt(i2); } });
     }
     function drawSearchRoute() {
-      if (!searchRouteDest || fleetMode || !routeDrawer || !visible || hkHeatOff() || (searchRouteBusy && Date.now() - searchRouteAt < 3000) /* v10.88 stale in-flight superseded, seq discards old */) return; /* HEAT */
+      if (!searchRouteDest || fleetMode || !routeDrawer || !visible || hkHeatOff() || (searchRouteBusy && Date.now() - searchRouteAt < 8000) /* v10.99 never restart in-flight OSRM: starvation = line never changed; next fix retries after it lands */) return; /* HEAT */
       var dest = searchRouteDest, seq = ++searchRouteSeq;
       searchRouteAt = Date.now(); searchRouteBusy = true;
       var view = liveView(map, opts);
@@ -3082,7 +3082,7 @@
       var searchRoutePending2 = false;
       function drawSearchRoute2() {
         if (!searchRouteDest2 || !gotRealFix2 || paused2 || document.hidden) return; /* HEAT */
-        if (searchRouteBusy2 && Date.now() - searchRouteAt2 < 3000) { searchRoutePending2 = true; return; } /* v10.95 reroute request queued, never dropped */
+        if (searchRouteBusy2 && Date.now() - searchRouteAt2 < 8000) { searchRoutePending2 = true; return; } /* v10.99 queue while OSRM in flight: restart at 3s starved reroute, line never changed */
         var dest = searchRouteDest2, seq = ++searchRouteSeq2;
         searchRouteAt2 = Date.now(); searchRouteBusy2 = true;
         hkSearchRouteLine({ lat: lastPos.lat, lng: lastPos.lng }, dest)
