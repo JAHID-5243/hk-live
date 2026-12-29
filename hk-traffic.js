@@ -320,8 +320,21 @@
      moderate (8fps), 200ms severe (5fps). Severe also forces the
      Google TrafficLayer OFF (wrapper below blocks every re-attach
      until thermal drops; ETA badge/line/van keep working). */
-  var HK_THERMAL = 0, HK_TRAFFIC_STATES = [];
-  function hkGlideMs() { return HK_THERMAL >= 3 ? 250 : (HK_THERMAL >= 2 ? 200 : 167); } /* v10.82 light Jam: camera/van ~6fps normal, 5/4fps hot (was 10/8/5) */
+  var HK_THERMAL = 0, HK_TRAFFIC_STATES = [], HK_MOVING_UNTIL = 0;
+  /* v10.83 smooth glide: light styles kept, but 6fps made the van
+     jerk/stick while driving. Moving (>=5km/h, held 4s through GPS
+     gaps) = 50ms/20fps interpolation between fixes; parked stays
+     167ms eco; hot caps moving at 8fps moderate / 6fps severe. */
+  function hkNoteMoving(speedKmh) {
+    if (speedKmh != null && isFinite(Number(speedKmh)) && Number(speedKmh) >= 5)
+      HK_MOVING_UNTIL = Date.now() + 4000;
+  }
+  function hkMoving() { return Date.now() < HK_MOVING_UNTIL; }
+  function hkGlideMs() {
+    if (HK_THERMAL >= 3) return hkMoving() ? 167 : 250;
+    if (HK_THERMAL >= 2) return hkMoving() ? 125 : 200;
+    return hkMoving() ? 50 : 167;
+  }
   function hkSetThermal(level) {
     var v = Number(level) || 0;
     if (v === HK_THERMAL) return;
@@ -339,7 +352,11 @@
     var dy = (center.lat - last.lat) * 111320;
     var dx = (center.lng - last.lng) * 111320 * Math.cos(center.lat * Math.PI / 180);
     var dh = Math.abs(((heading - (lastHeading || 0) + 540) % 360) - 180);
-    return Math.hypot(dx, dy) < 5 && dh < 2; /* v10.82 light: skip moveCamera <5m/<2deg */
+    /* v10.83: 5m skip made camera jump ~360ms steps at speed;
+       moving skip only <1m/<0.5deg so camera glides with van,
+       parked keeps 5m/2deg eco skip. */
+    return hkMoving() ? (Math.hypot(dx, dy) < 1 && dh < 0.5)
+                      : (Math.hypot(dx, dy) < 5 && dh < 2);
   }
   var NAV_ANCHOR_Y = 0.72;
   function navAnchor(gmap, el, pos, heading) {
@@ -2017,6 +2034,7 @@
          or recenter restarts it. Moving (vel>=1m/s) keeps rolling
          through GPS gaps up to 6s, as before. */
       var _velMs = Math.hypot(curVel.lat * 111320, curVel.lng * 111320 * Math.cos(cur.lat * Math.PI / 180));
+      if (_velMs >= 1.4) HK_MOVING_UNTIL = now + 4000; /* v10.83 vel-based moving */
       var _speedEff = lastSpeedKmh != null ? lastSpeedKmh : _velMs * 3.6;
       var _distPred = distM(cur, pred);
       if (_speedEff < 1 && _distPred < 0.5 && Math.abs(dh) <= 0.5) {
@@ -2034,6 +2052,7 @@
       fix: function (p, heading, speedKmh) {
         if (!p || !isFinite(p.lat) || !isFinite(p.lng)) return;
         if (speedKmh != null && isFinite(Number(speedKmh))) lastSpeedKmh = Number(speedKmh); /* HEAT */
+        hkNoteMoving(speedKmh); /* v10.83 moving = 20fps glide */
         var now = Date.now();
         if (!cur) { cur = { lat: p.lat, lng: p.lng }; curH = targetH = normalizeHeading(heading || 0); }
         else if (target && lastFixT && distM(p, target) < 0.5) {
