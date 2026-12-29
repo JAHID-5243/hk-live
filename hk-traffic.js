@@ -509,7 +509,7 @@
       var dt=lastT?Math.min(250,Math.max(1,now-lastT)):100;lastT=now;
       var k=1-Math.exp(-dt/280);
       cur.lat+=(target.lat-cur.lat)*k;cur.lng+=(target.lng-cur.lng)*k;
-      var dh=((targetH-curH+540)%360)-180;curH=normalizeHeading(curH+dh*(1-Math.exp(-dt/300)));
+      var dh=((targetH-curH+540)%360)-180;var _vs=dh*(1-Math.exp(-dt/300));var _vc=90*dt/1000;if(_vs>_vc)_vs=_vc;else if(_vs<-_vc)_vs=-_vc;if(Math.abs(dh)<2)_vs=0;curH=normalizeHeading(curH+_vs); /* v10.92 no disco */
       overlay.draw();
       if(Math.abs(target.lat-cur.lat)>1e-7||Math.abs(target.lng-cur.lng)>1e-7||Math.abs(dh)>0.5)
         kick();else lastT=0;
@@ -2033,7 +2033,10 @@
         cur.lat += curVel.lat * h / 1000; cur.lng += curVel.lng * h / 1000;
       }
       var dh = ((targetH - curH + 540) % 360) - 180;
-      curH = normalizeHeading(curH + dh * (1 - Math.exp(-dt / 600))); /* v10.33 rotate smooth, no shake */
+      var _hs = dh * (1 - Math.exp(-dt / 600)); /* v10.92 disco kill: max 75deg/sec */
+      var _hcap = 75 * dt / 1000; if (_hs > _hcap) _hs = _hcap; else if (_hs < -_hcap) _hs = -_hcap;
+      if (Math.abs(dh) < 2) _hs = 0;
+      curH = normalizeHeading(curH + _hs);
       onFrame({ lat: cur.lat, lng: cur.lng }, curH);
       /* HEAT: stop when converged + parked (speed<1 km/h, dist<0.5m)
          for >3s. Parked duplicate fixes no longer keep this alive
