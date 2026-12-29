@@ -1856,11 +1856,11 @@
         var ageRaw = Math.max(0, (now - (steps - si - 1) * h * 1000 - lastFixT) / 1000);
         var effAge = ageRaw <= 2.8 ? ageRaw : 2.8 + 1.8 * (1 - Math.exp(-(ageRaw - 2.8) / 1.8));
         var speedFactor = ageRaw <= 2.8 ? 1 : Math.exp(-(ageRaw - 2.8) / 1.8);
-        var targetS = Math.max(0, Math.min(total, sFix + dir * speedMs * effAge));
+        var targetS = Math.max(0, Math.min(total, sFix + dir * speedMs * (effAge + 1.2))); /* v10.96 +0.9s lead cancels fix-filter lag, van at real place */
         var err = targetS - sDisp;
-        var maxCorr = Math.max(4, Math.min(12, speedMs * 0.9 + 3));
+        var maxCorr = Math.max(1, Math.min(1.8, speedMs * 0.15 + 1)); /* v10.96 err is mostly GPS noise: barely chase it */
         rate = dir * speedMs * speedFactor +
-          Math.max(-maxCorr, Math.min(maxCorr, err / 0.4)); /* ~400ms ease */
+          Math.max(-maxCorr, Math.min(maxCorr, err / 1.4)); /* v10.96 slow ease, follower spring is the one integrator */
         if (dir >= 0) rate = Math.max(rate, -2.5); else rate = Math.min(rate, 2.5); /* no visible reverse */
         sDisp = Math.max(0, Math.min(total, sDisp + rate * h));
       }
@@ -1947,7 +1947,14 @@
             corr = { lat: dispPos.lat - rp0.lat, lng: dispPos.lng - rp0.lng };
           } else { sDisp = pr.s; var rp1 = pointAt(sDisp); corr = { lat: dispPos.lat - rp1.lat, lng: dispPos.lng - rp1.lng }; } /* v10.95 ease to new geometry, no van jump */
         }
-        sFix = pr.s; prevSFix = pr.s;
+        /* v10.96 GPS noise filter: raw fix jumps +-15m each second
+           and shook the van; measurement eases 40% toward each fix
+           from its dead-reckoned prediction instead of teleporting */
+        if (active && !geomChanged && dtRaw >= 0.4 && dtRaw <= 4 && speedMs > 1) {
+          var _predS = sFix + dir * speedMs * dtRaw;
+          sFix = _predS + 0.4 * (pr.s - _predS);
+        } else sFix = pr.s;
+        prevSFix = pr.s;
         var dhSeg = (pr.segHeading != null && gpsHeading != null) ?
           Math.abs(((pr.segHeading - gpsHeading + 540) % 360) - 180) : 0;
         useGpsHeading = dhSeg > 120 && effKmh > 3; /* travelling against route */
@@ -1987,6 +1994,7 @@
     var curH = 0, targetH = 0, lastFixT = 0, lastDistinctT = 0, timer = null, lastT = 0, active = false; /* v10.34 */
     var parkedSince = 0, lastSpeedKmh = null; /* HEAT */
     var snapFn = null; /* display snap: pred/vel/heading along route */
+    var snapOwnsHeading = false; /* v10.96 one heading writer */
     function distM(a, b) {
       var dy = (a.lat - b.lat) * 111320;
       var dx = (a.lng - b.lng) * 111320 * Math.cos(a.lat * Math.PI / 180);
@@ -2018,6 +2026,7 @@
         { lat: target.lat + vel.lat * (age + 0.25), lng: target.lng + vel.lng * (age + 0.25) }; /* v10.87 +250ms lead: parent fix arrives old, van matches real place like Google */
       var velEffLat = (snap && snap.vel) ? snap.vel.lat : vel.lat * dAge;
       var velEffLng = (snap && snap.vel) ? snap.vel.lng : vel.lng * dAge;
+      snapOwnsHeading = !!(snap && snap.pos);
       if (snap && snap.heading != null && isFinite(Number(snap.heading)))
         targetH = normalizeHeading(snap.heading);
       if (distM(cur, pred) > 500) { cur = pred; curVel = { lat: vel.lat, lng: vel.lng }; } /* teleport / big jump: snap, no long swoop */
@@ -2027,7 +2036,7 @@
          then surge. Critically-damped spring (tau 750ms) with
          velocity feed-forward: van velocity itself is continuous,
          a fix can only bend it gradually. Same pos drives camera. */
-      var tau = (snap && snap.pos) ? 110 : 200, /* v10.94 snap posAt already smooth: light spring only, no triple lag */ steps /* v10.38 van a bit faster, critically damped smooth */ /* v10.37 Jahid: van too slow; spring quicker to real speed, still critically damped = smooth, no stick/surge */ = Math.max(1, Math.ceil(dt / 16.7)), h = dt / steps;
+      var tau = 520, /* v10.96 ONE dead-reckoning integrator: snap/fix = measurement, this spring alone moves van+camera */ /* v10.94 snap posAt already smooth: light spring only, no triple lag */ steps /* v10.38 van a bit faster, critically damped smooth */ /* v10.37 Jahid: van too slow; spring quicker to real speed, still critically damped = smooth, no stick/surge */ = Math.max(1, Math.ceil(dt / 16.7)), h = dt / steps;
       for (var i = 0; i < steps; i++) {
         var aLat = (pred.lat - cur.lat) * 1000000 / (tau * tau) + 2 * (velEffLat - curVel.lat) * 1000 / tau;
         var aLng = (pred.lng - cur.lng) * 1000000 / (tau * tau) + 2 * (velEffLng - curVel.lng) * 1000 / tau;
@@ -2037,9 +2046,9 @@
         cur.lat += curVel.lat * h / 1000; cur.lng += curVel.lng * h / 1000;
       }
       var dh = ((targetH - curH + 540) % 360) - 180;
-      var _hs = dh * (1 - Math.exp(-dt / 350)); /* v10.94 one heading writer, smooth turn max 90deg/sec */
-      var _hcap = 90 * dt / 1000; if (_hs > _hcap) _hs = _hcap; else if (_hs < -_hcap) _hs = -_hcap;
-      if (Math.abs(dh) < 1) _hs = 0;
+      var _hs = dh * (1 - Math.exp(-dt / 650)); /* v10.96 heading tau650 cap55: no shake/dance */
+      var _hcap = 55 * dt / 1000; if (_hs > _hcap) _hs = _hcap; else if (_hs < -_hcap) _hs = -_hcap;
+      if (Math.abs(dh) < 1.5) _hs = 0; /* v10.96 deadband */
       curH = normalizeHeading(curH + _hs);
       onFrame({ lat: cur.lat, lng: cur.lng }, curH);
       /* HEAT: stop when converged + parked (speed<1 km/h, dist<0.5m)
@@ -2083,7 +2092,7 @@
           var _velMs = Math.hypot(vel.lat * 111320, vel.lng * 111320 * Math.cos(p.lat * Math.PI / 180));
           var _slow = speedKmh != null && isFinite(Number(speedKmh)) && Number(speedKmh) < 3;
           if (_velMs > 1.5 && !_slow && now - (lastDistinctT || lastFixT) < 4000) {
-            if (heading != null && isFinite(Number(heading))) targetH = normalizeHeading(heading);
+            if (heading != null && isFinite(Number(heading)) && !snapOwnsHeading) targetH = normalizeHeading(heading); /* v10.96 */
             kick(); return;
           }
           vel.lat *= 0.4; vel.lng *= 0.4; /* real stop: ease to the fix */
@@ -2144,8 +2153,8 @@
         target = { lat: p.lat, lng: p.lng };
         if (_mvB != null && heading == null && !(speedKmh != null && isFinite(Number(speedKmh)) && Number(speedKmh) < 3)) {
           targetH = _mvB; /* v10.94 movement bearing only when no road heading: writers fighting = dance */
-        } else if (heading != null && isFinite(Number(heading)) &&
-            !(speedKmh != null && isFinite(Number(speedKmh)) && Number(speedKmh) < 3)) {
+        } else if (heading != null && isFinite(Number(heading)) && !snapOwnsHeading &&
+            !(speedKmh != null && isFinite(Number(speedKmh)) && Number(speedKmh) < 3)) { /* v10.96 snap heading wins, fix heading never fights it */
           targetH = normalizeHeading(heading);
         }
         lastFixT = (fixTs && Math.abs(now - fixTs) < 10000) ? fixTs : now; kick(); /* v10.94 */
@@ -2541,7 +2550,7 @@
       }
       /* HEAT: manual mode deactivates follower/camera work entirely;
          dotTick moves van (glide) + route head per tick instead. */
-      if (follower) follower.setActive(visible && on && !document.hidden);
+      if (follower) follower.setActive(visible && !document.hidden); /* v10.96 follower = single van writer, manual too (camera still follow-only) */
       if (!on && turnZoom) turnZoom.userZoom(); /* HEAT: stop turn-zoom interval */
       recenterBtn.classList.toggle('hk-show', !on && visible);
     }
@@ -2607,8 +2616,8 @@
     var follower = makeFollower(function (pos, heading) {
       if (!visible || !googleState || document.hidden) return; /* HEAT */
       if (routeDrawer) routeDrawer.setHead(pos); /* v10.26 line attached to van */
-      if (!follow) return;
-      if (dot) dot.setPositionExact(pos, heading); /* van = smoothed pos */
+      if (dot) dot.setPositionExact(pos, heading); /* v10.96 van always from the one integrator */
+      if (!follow) return; /* camera follow-only */
       if (gesture.dragging || gesture.pinching || Date.now()<zoomPauseUntil) { camLastT = 0; return; } /* v9.3 pinch/zoom: never fight hand */
       var anch = navAnchor(googleState.map, overlay, pos, heading); /* v10.28 camera = same smoothed pos as van */
       if (hkCamSkip(camSent, anch, heading, camSentH)) return; /* HEAT: <2m/<1deg, no moveCamera */
@@ -2640,7 +2649,7 @@
         jamTime.update(googleMapsRef, view, _jd);
       }
       if (dot) {
-        if (!follow) { dot.setPosition({ lat: disp.lat, lng: disp.lng }); dot.setHeading((snapDisp && snapDisp.heading != null) ? snapDisp.heading : view.heading); }
+        if (!follow && fleetMode) { dot.setPosition({ lat: disp.lat, lng: disp.lng }); dot.setHeading((snapDisp && snapDisp.heading != null) ? snapDisp.heading : view.heading); } /* v10.96 own van: follower only, no makeVan glide writer */
         dot.setVan(view.van || vanFromDom());
       }
       if (speedPill) speedPill.set(view.speed == null ? null : Number(view.speed));
