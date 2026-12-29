@@ -1999,8 +1999,8 @@
       var now = Date.now();
       var dt = lastT ? Math.min(250, Math.max(1, now - lastT)) : 100; lastT = now;
       var ageRaw = Math.max((Date.now() - lastFixT) / 1000, 0);
-      var age = ageRaw <= 2.8 ? ageRaw : 2.8 + 1.8 * (1 - Math.exp(-(ageRaw - 2.8) / 1.8)); /* v10.35 full-speed prediction through normal GPS gaps (was easing from 1.4s = van went slow, slight stick <1s); soft only after 2.8s, bounded +1.8s */
-      var dAge = ageRaw <= 2.8 ? 1 : Math.exp(-(ageRaw - 2.8) / 1.8); /* predicted-point speed factor */
+      var age = ageRaw <= 3.5 ? ageRaw : 3.5 + 1.8 * (1 - Math.exp(-(ageRaw - 3.5) / 1.8)); /* v10.84 full-velocity prediction through 1s-fix gaps + delays; soft only after 3.5s */
+      var dAge = ageRaw <= 3.5 ? 1 : Math.exp(-(ageRaw - 3.5) / 1.8); /* v10.84 */ /* predicted-point speed factor */
       var snap = null;
       try { snap = snapFn ? snapFn(now) : null; } catch (e) {}
       var pred = (snap && snap.pos) ? snap.pos :
@@ -2077,11 +2077,19 @@
         }
         else if (target && lastFixT) {
           var dt = (now - lastFixT) / 1000;
-          if (dt > 0.2 && dt < 5) {
+          if (dt > 0.2 && dt < 8) { /* v10.84 vel refresh even after a delayed fix */
             var v = { lat: (p.lat - target.lat) / dt, lng: (p.lng - target.lng) / dt };
             var sp = distM(p, target) / dt; /* m/s */
             if ((sp < 1.5 || distM(p, target) < 3) && !(speedKmh != null && isFinite(Number(speedKmh)) && Number(speedKmh) >= 5)) { vel.lat *= 0.4; vel.lng *= 0.4; } /* v10.34 moving speed: tiny fix must not kill rolling velocity */
-            else if (sp < 45) { var w = Math.max(0.20, Math.min(0.46, dt / (dt + 1.1))); /* v10.38 reaches real speed sooner, smooth */ /* v10.37 velocity reaches real speed sooner (van felt slow), still time-weighted smooth */ vel.lat = vel.lat * (1 - w) + v.lat * w; vel.lng = vel.lng * (1 - w) + v.lng * w; } /* v10.5 time-weighted velocity */
+            else if (sp < 45) { var w = Math.max(0.20, Math.min(0.46, dt / (dt + 1.1))); vel.lat = vel.lat * (1 - w) + v.lat * w; vel.lng = vel.lng * (1 - w) + v.lng * w;
+              /* v10.84 continuous velocity: chip speed is truth for
+                 magnitude; fix-to-fix direction kept. Van rolls at
+                 real speed between 1s fixes, no stand-then-surge. */
+              if (speedKmh != null && isFinite(Number(speedKmh)) && Number(speedKmh) >= 5) {
+                var _vm = Math.hypot(vel.lat * 111320, vel.lng * 111320 * Math.cos(p.lat * Math.PI / 180));
+                var _want = Math.min(45, Number(speedKmh) / 3.6);
+                if (_vm > 1) { vel.lat *= _want / _vm; vel.lng *= _want / _vm; }
+              } }
             else { vel = { lat: 0, lng: 0 }; }
           }
         }
