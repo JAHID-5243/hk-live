@@ -1988,10 +1988,17 @@
       var dx = (a.lng - b.lng) * 111320 * Math.cos(a.lat * Math.PI / 180);
       return Math.hypot(dx, dy);
     }
-    function kick() { /* HEAT: setTimeout 100ms gate (10fps), no rAF */
+    function kick() { /* v10.88 vsync rAF frame-skip: same fps caps
+         (moving 20/parked 6/thermal less) but frames land ON
+         vsync = Google-smooth, no timer judder; rAF auto-pauses
+         hidden. Timer wakeups gone. */
       if (!active || timer || hkHeatOff()) return;
-      var wait = lastT ? Math.max(0, hkGlideMs() - (Date.now() - lastT)) : 0; /* v10.71 eco */
-      timer = setTimeout(step, wait);
+      var frames = Math.max(1, Math.round(hkGlideMs() / 16.7)), n = 0;
+      var raf = function () {
+        if (++n < frames) { timer = requestAnimationFrame(raf); return; }
+        timer = null; step();
+      };
+      timer = requestAnimationFrame(raf);
     }
     function step() {
       timer = null;
@@ -2140,7 +2147,7 @@
         onFrame({ lat: cur.lat, lng: cur.lng }, curH); kick();
       },
       setActive: function (on) { active = !!on; /* HEAT: off cancels pending frame at once */
-        if (!active && timer) { clearTimeout(timer); timer = null; lastT = 0; }
+        if (!active && timer) { try { cancelAnimationFrame(timer); } catch (e) {} clearTimeout(timer); timer = null; lastT = 0; }
         if (active) kick(); },
       current: function () { return cur; },
       setSnapProvider: function (fn) { snapFn = fn; },
@@ -2454,7 +2461,7 @@
         { alts: searchAlts, onAlt: function (i2) { chooseSearchAlt(i2); } });
     }
     function drawSearchRoute() {
-      if (!searchRouteDest || fleetMode || !routeDrawer || !visible || hkHeatOff() || (searchRouteBusy && Date.now() - searchRouteAt < 20000)) return; /* HEAT */
+      if (!searchRouteDest || fleetMode || !routeDrawer || !visible || hkHeatOff() || (searchRouteBusy && Date.now() - searchRouteAt < 3000) /* v10.88 stale in-flight superseded, seq discards old */) return; /* HEAT */
       var dest = searchRouteDest, seq = ++searchRouteSeq;
       searchRouteAt = Date.now(); searchRouteBusy = true;
       var view = liveView(map, opts);
@@ -2857,7 +2864,7 @@
             return;
           }
           var _offS = searchRoutePts ? hkDistToRouteM(_sv, searchRoutePts, 20) : 0;
-          searchOffN = _offS > 50 ? 2 : (_offS > 20 ? searchOffN + 1 : 0);
+          searchOffN = _offS > 25 ? 2 : 0; /* v10.88 >25m other road: ONE fix instant */
           var _busyOk = !searchRouteBusy || Date.now() - searchRouteAt > 13000; /* v25 watchdog */
           var _onAltS = -1;
           if (_offS > 25) for (var _aiS = 0; _aiS < searchAlts.length; _aiS++) {
@@ -2865,9 +2872,9 @@
             if (_adS < 20 && _adS < _offS - 10) { _onAltS = _aiS; break; }
           }
           if (_onAltS >= 0) chooseSearchAlt(_onAltS); /* v25 drove onto alternate */
-          else if (((searchRoutePts && _busyOk && searchOffN >= 2) ||
+          else if (((searchRoutePts && searchOffN >= 2) ||
               (searchRoutePts && _busyOk && hkRouteOpposite(_sv, searchPrevPos, searchRoutePts))) &&
-              Date.now() - searchRouteAt >= 15000) { /* v10.71 eco: OSRM reroute floor 15s */
+              Date.now() - searchRouteAt >= ((_offS > 25) ? 3000 : 15000)) { /* v10.88 >25m: reroute now, 3s hammer guard only */
             searchOffN = 0; drawSearchRoute();
           }
           if (!searchPrevPos || hkDistToRouteM(_sv, [searchPrevPos]) >= 15)
@@ -3037,7 +3044,7 @@
           { alts: searchAlts2, onAlt: function (i2) { chooseSearchAlt2(i2); } });
       }
       function drawSearchRoute2() {
-        if (!searchRouteDest2 || !gotRealFix2 || paused2 || document.hidden || (searchRouteBusy2 && Date.now() - searchRouteAt2 < 20000)) return; /* HEAT */
+        if (!searchRouteDest2 || !gotRealFix2 || paused2 || document.hidden || (searchRouteBusy2 && Date.now() - searchRouteAt2 < 3000) /* v10.88 stale in-flight superseded */) return; /* HEAT */
         var dest = searchRouteDest2, seq = ++searchRouteSeq2;
         searchRouteAt2 = Date.now(); searchRouteBusy2 = true;
         hkSearchRouteLine({ lat: lastPos.lat, lng: lastPos.lng }, dest)
@@ -3377,7 +3384,7 @@
             routeDrawer2.update(data.route, data.stops,
               { fallback: !!data.fallback, rerouting: !!data.rerouting, alts: data.alts || [],
                 onAlt: function (ai) { try { parent.postMessage({ type: 'hk-traffic-alt', i: ai }, '*'); } catch (e) {} } });
-          } else if (!searchRouteDest2) {
+          } else if (!searchRouteDest2 && data.route !== null) { /* v10.88 route:null = unchanged, keep line */
             routeDrawer2.update(data.route, data.stops,
               { fallback: !!data.fallback, clear: !!data.clear, rerouting: !!data.rerouting, alts: data.alts || [],
                 onAlt: function (ai) { try { parent.postMessage({ type: 'hk-traffic-alt', i: ai }, '*'); } catch (e) {} } });
@@ -3391,7 +3398,7 @@
               routeDrawer2.update([], [], { clear: true }); /* v10.54 reached searched place */
             } else {
               var _offS2 = searchRoutePts2 ? hkDistToRouteM(_cur2, searchRoutePts2, 20) : 0;
-              searchOffN2 = _offS2 > 50 ? 2 : (_offS2 > 20 ? searchOffN2 + 1 : 0);
+              searchOffN2 = _offS2 > 25 ? 2 : 0; /* v10.88 >25m other road: ONE fix instant */
               var _busyOk2 = !searchRouteBusy2 || Date.now() - searchRouteAt2 > 13000;
               var _onAlt2 = -1;
               if (_offS2 > 25) for (var _ai2 = 0; _ai2 < searchAlts2.length; _ai2++) {
@@ -3401,8 +3408,8 @@
               if (_onAlt2 >= 0) chooseSearchAlt2(_onAlt2);
               else if (((searchRoutePts2 && searchOffN2 >= 2) ||
                   (searchRoutePts2 && hkRouteOpposite(_cur2, searchPrevPos2, searchRoutePts2))) &&
-                  Date.now() - searchRouteAt2 >= ((_offS2 > 50) ? 3000 : 15000) &&
-                  (_offS2 > 50 || _busyOk2)) { /* v10.80 clearly other road: reroute now, no 15s floor; mild off keeps eco */
+                  Date.now() - searchRouteAt2 >= ((_offS2 > 25) ? 3000 : 15000) &&
+                  (_offS2 > 25 || _busyOk2)) { /* v10.88 >25m parallel/other road: reroute now, no 15s floor */
                 searchOffN2 = 0; drawSearchRoute2();
               }
             }
