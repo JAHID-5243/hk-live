@@ -1924,7 +1924,7 @@
         if (anchor) {
           var fromAnchor = distM(rawC, anchor.raw);
           anchorMoveN = effKmh >= 3 ? anchorMoveN + 1 : 0;
-          var release = effKmh > 8 || fromAnchor > 60 ||
+          var release = effKmh > 8 || fromAnchor >= 12 || /* v10.86 parent speed may lag 0: real movement releases */
             (effKmh >= 3 && fromAnchor >= 15) || anchorMoveN >= 2;
           if (!release) { /* parked jitter <15m (or slow drift): hold */
             prevSFix = pr.s; lastRaw = rawC; lastRawT = now; lastFixT = now; lastPosT = now;
