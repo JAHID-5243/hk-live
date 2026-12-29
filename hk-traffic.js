@@ -2909,7 +2909,7 @@
       var paused2 = false, parentPaused2 = false, hiddenPaused2 = false, pendingMsg2 = null; /* HEAT */
       var guardTimer2 = null; /* HEAT */
       if (document.hidden) { hiddenPaused2 = true; paused2 = true; HK_PAUSED = true; state.visible = false; } /* HEAT: built hidden = paused, visible resumes */
-      var gotRealFix2 = !!(view && view.real); /* v10.6 Dubai default is not the phone */
+      var gotRealFix2 = !!(view && (view.real || (isFinite(Number(view.lat)) && isFinite(Number(view.lng)) && !(Math.abs(Number(view.lat)-25.27)<1e-9 && Math.abs(Number(view.lng)-55.35)<1e-9)))); /* v10.76 URL coords = phone place even if page drops real flag; Dubai default is not the phone */
       if (!gotRealFix2) { try { state.map.setZoom(10); } catch (e) {} } /* no fix yet: area view, never Dubai street zoom as if the van were there */
       var manualPan2 = false; /* v10.2: hand drag stays until ◎ Back to live */
       var lastManualAt2 = 0;
