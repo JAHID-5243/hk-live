@@ -176,12 +176,12 @@
       '.hk-pin-card .hk-pin-row{display:flex;gap:8px}',
       '.hk-pin-card button{flex:1;min-height:40px;border:none;border-radius:9px;font-weight:800;font-size:14px;cursor:pointer}',
       '.hk-pin-save{background:#0b5fa5;color:#fff}.hk-pin-del{background:#1a73e8;color:#fff}.hk-pin-cancel{background:#eee;color:#333}',
-      '.hk-gvan{position:absolute;width:60px;height:60px;pointer-events:none;z-index:999;will-change:transform}',
-      '.hk-gvan-rot{width:60px;height:60px;transform-origin:50% 50%}',
-      '.hk-van-wrap{position:relative;width:60px;height:60px;line-height:1}',
-      '.hk-van-top{position:absolute;left:13px;top:-1px; /* v10.95 constant small van 34x62 at every zoom, centred in 60 wrap */display:block;transform-origin:50% 50%;/* v10.5 JS heading already smoothed */filter:drop-shadow(0 3px 3px rgba(15,23,42,.35))}',
-      '.hk-van-photo{position:absolute;left:42px;top:1px;z-index:3;width:16px;height:16px;border-radius:50%;object-fit:cover;border:1.5px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.45);background:#dfeae8}',
-      '.hk-van-plate{position:absolute;left:50%;bottom:-2px;transform:translateX(-50%);width:max-content;max-width:118px;white-space:normal;word-break:break-word;text-align:center;background:#fff;color:#111;border:1.5px solid #333;border-radius:3px;padding:1px 5px;font-size:7px;font-weight:900;letter-spacing:.2px;line-height:1.25;box-shadow:0 1px 4px rgba(0,0,0,.45)}',
+      '.hk-gvan{position:absolute;width:80px;height:80px;overflow:visible;pointer-events:none;z-index:999;will-change:transform}',
+      '.hk-gvan-rot{width:80px;height:80px;overflow:visible;transform-origin:50% 50%}',
+      '.hk-van-wrap{position:relative;width:80px;height:80px;overflow:visible;line-height:1}',
+      '.hk-van-top{position:absolute;left:20px;top:4px; /* v10.97 medium van 40x72 centred in 80 wrap, fully inside = never cut */display:block;transform-origin:50% 50%;/* v10.5 JS heading already smoothed */filter:drop-shadow(0 3px 3px rgba(15,23,42,.35))}',
+      '.hk-van-photo{position:absolute;left:54px;top:2px;z-index:3;width:18px;height:18px;border-radius:50%;object-fit:cover;border:1.5px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.45);background:#dfeae8}',
+      '.hk-van-plate{position:absolute;left:50%;bottom:1px;transform:translateX(-50%);width:max-content;max-width:118px;white-space:normal;word-break:break-word;text-align:center;background:#fff;color:#111;border:1.5px solid #333;border-radius:3px;padding:1px 5px;font-size:7px;font-weight:900;letter-spacing:.2px;line-height:1.25;box-shadow:0 1px 4px rgba(0,0,0,.45)}',
       '.hk-van-name{position:absolute;left:50%;top:-14px;transform:translateX(-50%);width:max-content;max-width:130px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:#173a35;color:#fff;border-radius:999px;padding:1px 7px;font-size:10px;font-weight:900;line-height:1.4;box-shadow:0 1px 4px rgba(0,0,0,.45)}',
       '.hk-alt-pill{background:#fff;border:2px solid #7a7a7a;border-radius:999px;padding:5px 10px;box-shadow:0 1px 5px rgba(0,0,0,.35)}',
       '.hk-jam-pill{position:absolute;left:12px;top:54px;z-index:50;display:none;pointer-events:none;background:rgba(127,29,29,.92);color:#fff;border-radius:999px;padding:6px 13px;font:800 15px system-ui,sans-serif;box-shadow:0 2px 10px rgba(0,0,0,.35)}',
@@ -464,7 +464,7 @@
   /* HK van marker v7.8: top-down van (nose up), photo badge,
      plate number only. One marker only, smooth glide; nose
      rotates heading-mapHeading, along the road like Google. */
-  var FALLBACK_VAN = '<svg class="hk-van-top" width="34" height="62" viewBox="0 0 42 76" aria-hidden="true"><ellipse cx="21" cy="40" rx="17" ry="34" fill="rgba(15,23,42,.28)"/><rect x="1" y="13" width="6" height="13" rx="2" fill="#1f2937"/><rect x="35" y="13" width="6" height="13" rx="2" fill="#1f2937"/><rect x="1" y="51" width="6" height="13" rx="2" fill="#1f2937"/><rect x="35" y="51" width="6" height="13" rx="2" fill="#1f2937"/><rect x="5" y="3" width="32" height="70" rx="9" fill="#ffffff" stroke="#173a35" stroke-width="2"/><path d="M9 18 Q21 8 33 18 L32 27 L10 27 Z" fill="#263746"/><rect x="8" y="29" width="4" height="18" rx="2" fill="#9fc3cf"/><rect x="30" y="29" width="4" height="18" rx="2" fill="#9fc3cf"/><rect x="10" y="62" width="22" height="6" rx="2" fill="#9fc3cf"/><circle cx="11" cy="7" r="2.4" fill="#ffe58a"/><circle cx="31" cy="7" r="2.4" fill="#ffe58a"/><rect x="8" y="50" width="26" height="4" fill="#0b5fa5"/><text x="21" y="45" font-size="12" font-weight="900" fill="#0b5fa5" text-anchor="middle">HK</text></svg>';
+  var FALLBACK_VAN = '<svg class="hk-van-top" width="40" height="72" viewBox="0 0 42 76" aria-hidden="true"><ellipse cx="21" cy="40" rx="17" ry="34" fill="rgba(15,23,42,.28)"/><rect x="1" y="13" width="6" height="13" rx="2" fill="#1f2937"/><rect x="35" y="13" width="6" height="13" rx="2" fill="#1f2937"/><rect x="1" y="51" width="6" height="13" rx="2" fill="#1f2937"/><rect x="35" y="51" width="6" height="13" rx="2" fill="#1f2937"/><rect x="5" y="3" width="32" height="70" rx="9" fill="#ffffff" stroke="#173a35" stroke-width="2"/><path d="M9 18 Q21 8 33 18 L32 27 L10 27 Z" fill="#263746"/><rect x="8" y="29" width="4" height="18" rx="2" fill="#9fc3cf"/><rect x="30" y="29" width="4" height="18" rx="2" fill="#9fc3cf"/><rect x="10" y="62" width="22" height="6" rx="2" fill="#9fc3cf"/><circle cx="11" cy="7" r="2.4" fill="#ffe58a"/><circle cx="31" cy="7" r="2.4" fill="#ffe58a"/><rect x="8" y="50" width="26" height="4" fill="#0b5fa5"/><text x="21" y="45" font-size="12" font-weight="900" fill="#0b5fa5" text-anchor="middle">HK</text></svg>';
   function escA(v){return String(v==null?'':v).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/'/g,'&#39;');}
   function safeImgSrc(v){v=String(v||'');return /^(data:image\/|https:\/\/)/.test(v)?v:'';}
   function vanHtml(van){
@@ -492,7 +492,7 @@
       var proj=overlay.getProjection();if(!proj)return;
       var pt=proj.fromLatLngToDivPixel(new maps.LatLng(cur.lat,cur.lng));if(!pt)return;
       var mh=0;try{mh=(typeof gmap.getHeading==='function'&&gmap.getHeading())||0;}catch(e){}
-      el.style.transform='translate('+(pt.x-30)+'px,'+(pt.y-30)+'px)'; /* v10.95 60px wrap centre */
+      el.style.transform='translate('+(pt.x-40)+'px,'+(pt.y-40)+'px)'; /* v10.97 80px wrap centre */
       /* v7.8 (Jahid video): TOP-DOWN van, nose along road/route
          line like Google. rel=heading-mapHeading: north/heading-up
          rel~0 nose UP the vertical line (side-view van lay across
@@ -1471,6 +1471,15 @@
             else break;
           }
         }
+        /* v10.97 line behind van: if the first kept point still
+           lies behind the van along route direction, drop it too
+           (segment head hp replaces it, no behind spur). */
+        try{ if((_dirX || _dirY) && drop + 1 < arr.length){
+          var _fp = arr[drop + 1];
+          var _fplane = (_fp.lng - headPos.lng) * 111320 * Math.cos(headPos.lat * Math.PI / 180) * _dirX +
+            (_fp.lat - headPos.lat) * 111320 * _dirY;
+          if(_fplane < -2) drop++;
+        } }catch(e){}
         var hp = (maps.LatLng) ? new maps.LatLng(hpPos.lat, hpPos.lng) : hpPos;
         [casing, line].forEach(function (pl) {
           if (!pl) return;
