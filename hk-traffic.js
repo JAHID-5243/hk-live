@@ -487,11 +487,10 @@
       /* v10.22 van never disappears: if Google pane dropped the
          element (style/heading change), put it back on top. */
       if(!el.parentNode){try{var _pn=overlay.getPanes();if(_pn)(_pn.overlayMouseTarget||_pn.overlayLayer).appendChild(el);}catch(e){}}
-      if(!el._hkShown){el._hkShown=1;el.style.zIndex='9999';el.style.display='block';el.style.visibility='visible';el.style.opacity='1';} /* v11.01 no style writes per frame (heat) */
-      var pt=null;
-      if(pinScreen){try{var _dv=gmap.getDiv&&gmap.getDiv();if(_dv&&_dv.clientWidth>0&&_dv.clientHeight>0)pt={x:_dv.clientWidth/2,y:_dv.clientHeight*0.72};}catch(e){}} /* v11.01 no reproject: draw-before-camMove offset oscillated = van shake */
-      if(!pt){var proj=overlay.getProjection();if(!proj)return;
-      pt=proj.fromLatLngToDivPixel(new maps.LatLng(cur.lat,cur.lng));if(!pt)return;}
+      if(!el._hkShown||el.style.display==='none'||el.style.visibility==='hidden'){el._hkShown=1;el.style.zIndex='9999';el.style.display='block';el.style.visibility='visible';el.style.opacity='1';} /* v11.02 van ALWAYS visible: re-show if pane/style hid it */
+      var pt=null,proj=overlay.getProjection();if(!proj)return;
+      if(pinScreen){try{var _dv=gmap.getDiv&&gmap.getDiv();if(_dv&&_dv.clientWidth>0&&_dv.clientHeight>0&&proj.fromContainerPixelToLatLng){var _ll=proj.fromContainerPixelToLatLng(new maps.Point(_dv.clientWidth/2,_dv.clientHeight*0.72));if(_ll)pt=proj.fromLatLngToDivPixel(_ll);}}catch(e){pt=null;}} /* v11.02 BUG v11.01: raw screen px used as div-pixel (pane coords are world-offset) = van off-screen, line only. Convert container->div properly: fixed screen point, no shake */
+      if(!pt){pt=proj.fromLatLngToDivPixel(new maps.LatLng(cur.lat,cur.lng));if(!pt)return;} /* fallback: projected van pos, never invisible */
       var mh=0;try{mh=(typeof gmap.getHeading==='function'&&gmap.getHeading())||0;}catch(e){}
       var _tr='translate('+(pt.x-40).toFixed(1)+'px,'+(pt.y-40).toFixed(1)+'px)';if(el._hkTr!==_tr){el._hkTr=_tr;el.style.transform=_tr;} /* v11.01 write only on change; pinned puck = zero writes */
       /* v7.8 (Jahid video): TOP-DOWN van, nose along road/route
