@@ -2004,7 +2004,7 @@
       var snap = null;
       try { snap = snapFn ? snapFn(now) : null; } catch (e) {}
       var pred = (snap && snap.pos) ? snap.pos :
-        { lat: target.lat + vel.lat * age, lng: target.lng + vel.lng * age };
+        { lat: target.lat + vel.lat * (age + 0.25), lng: target.lng + vel.lng * (age + 0.25) }; /* v10.87 +250ms lead: parent fix arrives old, van matches real place like Google */
       var velEffLat = (snap && snap.vel) ? snap.vel.lat : vel.lat * dAge;
       var velEffLng = (snap && snap.vel) ? snap.vel.lng : vel.lng * dAge;
       if (snap && snap.heading != null && isFinite(Number(snap.heading)))
@@ -2016,7 +2016,7 @@
          then surge. Critically-damped spring (tau 750ms) with
          velocity feed-forward: van velocity itself is continuous,
          a fix can only bend it gradually. Same pos drives camera. */
-      var tau = 420, steps /* v10.38 van a bit faster, critically damped smooth */ /* v10.37 Jahid: van too slow; spring quicker to real speed, still critically damped = smooth, no stick/surge */ = Math.max(1, Math.ceil(dt / 16.7)), h = dt / steps;
+      var tau = 280, /* v10.87 quicker spring = van at real speed, still smooth */ steps /* v10.38 van a bit faster, critically damped smooth */ /* v10.37 Jahid: van too slow; spring quicker to real speed, still critically damped = smooth, no stick/surge */ = Math.max(1, Math.ceil(dt / 16.7)), h = dt / steps;
       for (var i = 0; i < steps; i++) {
         var aLat = (pred.lat - cur.lat) * 1000000 / (tau * tau) + 2 * (velEffLat - curVel.lat) * 1000 / tau;
         var aLng = (pred.lng - cur.lng) * 1000000 / (tau * tau) + 2 * (velEffLng - curVel.lng) * 1000 / tau;
@@ -2081,7 +2081,7 @@
             var v = { lat: (p.lat - target.lat) / dt, lng: (p.lng - target.lng) / dt };
             var sp = distM(p, target) / dt; /* m/s */
             if ((sp < 1.5 || distM(p, target) < 3) && !(speedKmh != null && isFinite(Number(speedKmh)) && Number(speedKmh) >= 5)) { vel.lat *= 0.4; vel.lng *= 0.4; } /* v10.34 moving speed: tiny fix must not kill rolling velocity */
-            else if (sp < 45) { var w = Math.max(0.20, Math.min(0.46, dt / (dt + 1.1))); vel.lat = vel.lat * (1 - w) + v.lat * w; vel.lng = vel.lng * (1 - w) + v.lng * w;
+            else if (sp < 45) { var w = Math.max(0.28, Math.min(0.60, dt / (dt + 0.7))); /* v10.87 velocity reaches real speed faster */ vel.lat = vel.lat * (1 - w) + v.lat * w; vel.lng = vel.lng * (1 - w) + v.lng * w;
               /* v10.84 continuous velocity: chip speed is truth for
                  magnitude; fix-to-fix direction kept. Van rolls at
                  real speed between 1s fixes, no stand-then-surge. */
