@@ -2052,7 +2052,7 @@
       fix: function (p, heading, speedKmh) {
         if (!p || !isFinite(p.lat) || !isFinite(p.lng)) return;
         if (speedKmh != null && isFinite(Number(speedKmh))) lastSpeedKmh = Number(speedKmh); /* HEAT */
-        hkNoteMoving(speedKmh); /* v10.83 moving = 20fps glide */
+        hkNoteMoving(speedKmh); if(target&&lastFixT){var _dtm=(Date.now()-lastFixT)/1000; if(_dtm>0.2&&_dtm<8) hkNoteMoving(distM(p,target)/_dtm*3.6);} /* v10.85 chip 0 holeo movement=moving */
         var now = Date.now();
         if (!cur) { cur = { lat: p.lat, lng: p.lng }; curH = targetH = normalizeHeading(heading || 0); }
         else if (target && lastFixT && distM(p, target) < 0.5) {
