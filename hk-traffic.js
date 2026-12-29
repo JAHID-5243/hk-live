@@ -340,9 +340,8 @@
     if (v === HK_THERMAL) return;
     HK_THERMAL = v;
     HK_TRAFFIC_STATES.forEach(function (st) {
-      try {
-        if (HK_THERMAL >= 3) st.traffic.setMap(null);
-        else if (st.trafficOn && !document.hidden && st.visible !== false) st.traffic.setMap(st.map);
+      try { /* v11.00 live jam lines ALWAYS visible: severe-heat layer-off hid them on hot phone (Jahid: jam line dekha jay na). Heat saved elsewhere (light styles/glide/parent route mirror gone). */
+        if (st.trafficOn && !document.hidden && st.visible !== false) st.traffic.setMap(st.map);
       } catch (e) {}
     });
   }
@@ -428,9 +427,9 @@
     try{ if(gmap.getRenderingType && gmap.getRenderingType()!=='VECTOR' && gmap.setRenderingType) gmap.setRenderingType((maps.RenderingType&&maps.RenderingType.VECTOR)||'VECTOR'); }catch(e){} /* v10.32 */
     try{ if(gmap.setHeadingInteractionEnabled) gmap.setHeadingInteractionEnabled(true); }catch(e){}
     try{ if(gmap.setTiltInteractionEnabled) gmap.setTiltInteractionEnabled(false); if(gmap.setTilt) gmap.setTilt(0); }catch(e){} /* v10.82 light flat */
-    var traffic = new maps.TrafficLayer({ autoRefresh: false }) /* v10.7 data: manual 5-min refresh below */;
+    var traffic = new maps.TrafficLayer({ autoRefresh: true }) /* v11.00 Google live jam lines auto-refresh, always visible */;
     var _trafficSetMap = traffic.setMap.bind(traffic);
-    traffic.setMap = function (m) { _trafficSetMap(HK_THERMAL >= 3 ? null : m); }; /* v10.71 eco: severe heat = traffic layer off, no re-attach */
+    traffic.setMap = function (m) { _trafficSetMap(m); }; /* v11.00 never thermal-kill live jam lines */
     traffic.setMap(document.hidden ? null : gmap); /* HEAT: no layer while hidden */
     var state = { map: gmap, traffic: traffic, trafficOn: true, buildings: false, mapType: 'default' };
     HK_TRAFFIC_STATES.push(state); /* v10.71 eco: thermal restore registry */
@@ -444,7 +443,7 @@
       state.buildings = false; /* v10.82 light: no auto raised buildings */
     } catch (e) {}
     /* v10.7 data: traffic refresh 5-min, visible only; hidden = layer off */
-    var trafficTimer = setInterval(function(){ try{ if(document.hidden||!state.trafficOn||state.visible===false) return; traffic.setMap(null); traffic.setMap(gmap); }catch(e){} }, 300000);
+    var trafficTimer = setInterval(function(){ try{ if(document.hidden||!state.trafficOn||state.visible===false) return; if(traffic.getMap&&traffic.getMap()!==gmap) traffic.setMap(gmap); }catch(e){} }, 60000); /* v11.00 no toggle flicker; autoRefresh keeps lines live, guard only re-attaches */
     function onTrafficVisChange(){ try{ traffic.setMap((document.hidden||state.visible===false)?null:(state.trafficOn?gmap:null)); }catch(e){} }
     document.addEventListener('visibilitychange', onTrafficVisChange);
     /* Dead-map teardown (auth failure): no interval/listener may
@@ -878,36 +877,58 @@
      line van -> searched place now draws at once, like Google.
      OSRM road geometry (same free router as the base map);
      straight fallback line if OSRM fails, never no line. */
-  function hkSearchRouteLine(from, to) {
-    if (!from || !to || !isFinite(from.lat) || !isFinite(from.lng) ||
-        !isFinite(to.lat) || !isFinite(to.lng)) return Promise.resolve(null);
-    if (hkHeatOff()) return Promise.resolve(null); /* HEAT: no fetch while paused/hidden; resume redraws */
-    /* v10.71 eco: min 15s between OSRM fetch starts, 15s failure backoff.
-       Early callers wait (queued) instead of fetching or dropping. */
+  /* v11.00 Jam SINGLE ENGINE: Jam fetches its own road route
+     (origin + destination stops from parent, nothing else).
+     Urgent reroute bypasses the 15s eco floor (that floor was
+     why the line never changed on the other road); starts are
+     still spaced >=2.5s and one fetch at a time is enforced by
+     the caller queue, so no hammering. */
+  function hkOsrmRoute(waypoints, wantAlts, urgent) {
+    var wps = (waypoints || []).filter(function (q) {
+      return q && isFinite(q.lat) && isFinite(q.lng); }).slice(0, 26);
+    if (wps.length < 2) return Promise.resolve(null);
+    if (hkHeatOff()) return Promise.resolve(null);
     var _now = Date.now();
-    var _wait = Math.max(HK_OSRM_LAST + 15000 - _now, HK_OSRM_BACKOFF_UNTIL - _now, 0);
+    var _floor = urgent ? 2500 : 15000;
+    var _wait = Math.max(HK_OSRM_LAST + _floor - _now,
+      urgent ? 0 : HK_OSRM_BACKOFF_UNTIL - _now, 0);
     if (_wait > 0) return new Promise(function (res) {
-      setTimeout(function () { res(hkSearchRouteLine(from, to)); }, _wait);
+      setTimeout(function () { res(hkOsrmRoute(wps, wantAlts, urgent)); }, _wait);
     });
     HK_OSRM_LAST = _now;
     var url = 'https://router.project-osrm.org/route/v1/driving/' +
-      from.lng + ',' + from.lat + ';' + to.lng + ',' + to.lat +
-      '?overview=full&geometries=geojson&steps=false&alternatives=2'; /* v25 */
-    return hkFetchJson(url, null, 12000).then(function (j) { /* v22 long route must land, 6s abort = old line forever */
+      wps.map(function (q) { return q.lng + ',' + q.lat; }).join(';') +
+      '?overview=full&geometries=geojson&steps=false' +
+      (wantAlts && wps.length === 2 ? '&alternatives=2' : '');
+    return hkFetchJson(url, null, 12000).then(function (j) {
       var c = j && j.routes && j.routes[0] && j.routes[0].geometry &&
         j.routes[0].geometry.coordinates;
-      if (!c || c.length < 2) { HK_OSRM_BACKOFF_UNTIL = Date.now() + 15000; return null; } /* HEAT */
+      if (!c || c.length < 2) { HK_OSRM_BACKOFF_UNTIL = Date.now() + 5000; return null; }
       var _alts = (j.routes || []).slice(1, 3).map(function (r) {
         return { min: Math.max(1, Math.round(r.duration / 60)),
                  pts: ((r.geometry && r.geometry.coordinates) || []).map(function (q) { return { lat: q[1], lng: q[0] }; }) };
       }).filter(function (a) { return a.pts.length > 1; });
       return { pts: c.map(function (q) { return { lat: q[1], lng: q[0] }; }),
-               min: Math.max(1, Math.round(j.routes[0].duration / 60)), alts: _alts };
-    }).catch(function () { HK_OSRM_BACKOFF_UNTIL = Date.now() + 15000; return null; }).then(function (r) { /* HEAT backoff */
-      return (r && r.pts && r.pts.length > 1)
-        ? { pts: r.pts, min: r.min, alts: r.alts || [], fallback: false }
+               min: Math.max(1, Math.round(j.routes[0].duration / 60)), alts: _alts, fallback: false };
+    }).catch(function () { HK_OSRM_BACKOFF_UNTIL = Date.now() + 5000; return null; });
+  }
+  function hkSearchRouteLine(from, to) {
+    if (!from || !to) return Promise.resolve(null);
+    return hkOsrmRoute([from, to], true, true).then(function (r) {
+      return (r && r.pts && r.pts.length > 1) ? r
         : { pts: [{ lat: from.lat, lng: from.lng }, { lat: to.lat, lng: to.lng }], alts: [], fallback: true };
     });
+  }
+  /* v11.00 pure reroute decision (sim-tested): other road
+     (>25m off) or opposite direction = reroute NOW, queued
+     behind an in-flight fetch, never dropped, never starved. */
+  function hkEngDecide(o) {
+    if (!o.hasDest) return 'clear';
+    if (!o.hasPts) return o.busy ? 'queue' : 'fetch';
+    if (o.destChanged) return o.busy ? 'queue' : 'fetch';
+    if ((o.offM > 25 || o.opposite) && o.speedKmh > 3)
+      return o.busy ? 'queue' : 'fetch';
+    return 'hold';
   }
   function hkDistToRouteM(p, pts, limit) { /* v10.48 lighten: early exit */
     /* v10.39 segment distance, not vertex-only: sparse highway
@@ -3117,6 +3138,112 @@
       }, function(){ return lastPos; });
       var sharedEntry2 = hkSharedRegister(maps, state.map);
       var routeDrawer2 = makeRouteDrawer(maps, state.map);
+      /* v11.00 Jam SINGLE ENGINE: parent sends ONLY GPS +
+         destination stops. Jam owns route fetch, line, van
+         snap, alternates and reroute. No parent route mirror,
+         no free-map display pos, no competing writers. */
+      var engStops2 = [], engPts2 = null, engAlts2 = [], engMainMin2 = 0;
+      var engBusy2 = false, engQueued2 = false, engSeq2 = 0, engSig2 = '', engPrev2 = null;
+      function engDraw2() {
+        if (!engPts2 || searchRouteDest2) return;
+        routeDrawer2.update([{ lat: lastPos.lat, lng: lastPos.lng }].concat(engPts2),
+          engStops2, { alts: engAlts2, onAlt: function (ai) { chooseEngAlt2(ai); } });
+      }
+      function chooseEngAlt2(ai) {
+        var a = engAlts2[ai]; if (!a) return;
+        var old = { pts: engPts2, min: engMainMin2 };
+        engPts2 = a.pts; engMainMin2 = a.min;
+        engAlts2 = engAlts2.filter(function (x) { return x !== a; }).concat(old.pts ? [old] : []);
+        engPrev2 = null; engDraw2();
+        var u = engStops2.filter(function (q) { return !q.done; })[0];
+        if (u && jamTime2) jamTime2.update(maps, lastPos, u, true);
+      }
+      function engFetch2() {
+        var undone = engStops2.filter(function (q) { return !q.done; });
+        if (!undone.length || !gotRealFix2 || paused2 || document.hidden) return;
+        if (engBusy2) { engQueued2 = true; return; }
+        engBusy2 = true;
+        var seq = ++engSeq2, origin = { lat: lastPos.lat, lng: lastPos.lng };
+        hkOsrmRoute([origin].concat(undone), undone.length === 1, !!engPts2)
+          .then(function (r) {
+            engBusy2 = false;
+            if (seq !== engSeq2) return;
+            if (r && r.pts && r.pts.length > 1) {
+              engPts2 = r.pts; engAlts2 = r.alts || []; engMainMin2 = r.min || 0;
+              engDraw2();
+            }
+            if (engQueued2) { engQueued2 = false; engFetch2(); }
+          });
+      }
+      function engTurnDist2() {
+        var pts = searchRoutePts2 || engPts2;
+        if (!pts || pts.length < 3) return null;
+        var kx = 111320 * Math.cos(lastPos.lat * Math.PI / 180), cum = 0, started = false;
+        var prevB = null;
+        for (var i = 0; i + 1 < pts.length && cum < 1200; i++) {
+          var a = pts[i], b = pts[i + 1];
+          var dx = (b.lng - a.lng) * kx, dy = (b.lat - a.lat) * 111320;
+          var seg = Math.hypot(dx, dy); if (seg < 3) continue;
+          var dVan = Math.hypot((a.lng - lastPos.lng) * kx, (a.lat - lastPos.lat) * 111320);
+          if (!started) { if (dVan > 80 && cum > 0) continue; started = true; }
+          var brg = Math.atan2(dx, dy) * 180 / Math.PI;
+          if (prevB != null && cum > 20) {
+            var dh = Math.abs(((brg - prevB + 540) % 360) - 180);
+            if (dh > 35) return cum;
+          }
+          prevB = brg; cum += seg;
+        }
+        return null;
+      }
+      function engOnGps2(data) {
+        var stops = (data.stops || []).filter(function (q) {
+          return q && isFinite(Number(q.lat)) && isFinite(Number(q.lng));
+        }).map(function (q) { return { lat: Number(q.lat), lng: Number(q.lng),
+          n: q.n, name: q.name || '', done: !!q.done }; });
+        var undone = stops.filter(function (q) { return !q.done; });
+        var sig = undone.map(function (q) { return q.lat.toFixed(5) + ',' + q.lng.toFixed(5); }).join('|');
+        var changed = sig !== engSig2; engSig2 = sig; engStops2 = stops;
+        if (!undone.length) {
+          engPts2 = null; engAlts2 = [];
+          if (!searchRouteDest2) { routeDrawer2.update([], [], { clear: true }); if (jamTime2) jamTime2.hide(); }
+          return;
+        }
+        if (changed && searchRouteDest2) {
+          searchRouteDest2 = null; searchRoutePts2 = null; searchRouteSeq2++; searchRouteBusy2 = false;
+        }
+        var _etaF = !!(data.etaForce && data.etaForce !== window.__hkEtaForce2);
+        if (data.etaForce) window.__hkEtaForce2 = data.etaForce;
+        if (!searchRouteDest2 && jamTime2) jamTime2.update(maps, lastPos, undone[0], _etaF);
+        if (searchRouteDest2) { /* search line owns Jam; own reroute too */
+          if (hkDistToRouteM(lastPos, [searchRouteDest2]) <= 40) {
+            searchRouteDest2 = null; searchRoutePts2 = null; searchRouteSeq2++; searchRouteBusy2 = false;
+            if (jamTime2) jamTime2.hide();
+            routeDrawer2.update([], [], { clear: true });
+            engFetch2();
+          } else if (searchRoutePts2) {
+            var _so = hkDistToRouteM(lastPos, searchRoutePts2, 20);
+            var _sopp = engPrev2 ? hkRouteOpposite(lastPos, engPrev2, searchRoutePts2) : false;
+            if ((_so > 25 || _sopp) && (Number(data.speedKmh) || 0) > 3) drawSearchRoute2();
+            if (!engPrev2 || hkDistToRouteM(lastPos, [engPrev2]) >= 15)
+              engPrev2 = { lat: lastPos.lat, lng: lastPos.lng };
+          }
+          return;
+        }
+        var off = engPts2 ? hkDistToRouteM(lastPos, engPts2, 20) : 999;
+        var opp = (engPts2 && engPrev2) ? hkRouteOpposite(lastPos, engPrev2, engPts2) : false;
+        if (off > 25) for (var ai = 0; ai < engAlts2.length; ai++) {
+          var ad = hkDistToRouteM(lastPos, engAlts2[ai].pts, 20);
+          if (ad < 20 && ad < off - 10) { chooseEngAlt2(ai); off = ad; break; }
+        }
+        var act = hkEngDecide({ hasDest: true, hasPts: !!engPts2, destChanged: changed,
+          offM: off, opposite: opp, speedKmh: Number(data.speedKmh) || 0, busy: engBusy2 });
+        if (act === 'fetch') engFetch2();
+        else if (act === 'queue') engQueued2 = true;
+        else if (changed) engDraw2();
+        if (!engPrev2 || hkDistToRouteM(lastPos, [engPrev2]) >= 15)
+          engPrev2 = { lat: lastPos.lat, lng: lastPos.lng };
+      }
+
       var layersCtl2 = makeLayers(ctlStack2, maps, state, function (t) {
         showMsg2(t, 5000);
       }, container.parentNode);
@@ -3402,7 +3529,7 @@
         if (paused2) { pendingMsg2 = data; return; } /* HEAT: store latest only, no processing */
         /* Delivery route line + numbered stops, updated live with
            every GPS message from the parent. */
-        if (data.route || data.stops) {
+        if ((data.route || data.stops) && !data.engine) { /* v11.00 engine: Jam owns route */
           { /* v10.36 jam minutes to next stop. Origin = THIS
                message's fix: lastPos here is still the previous
                tick (or the Dubai default on the first tick), so
@@ -3458,7 +3585,7 @@
               searchPrevPos2 = { lat: _cur2.lat, lng: _cur2.lng };
           }
         }
-        turnZoom2.update(data.turnDistM != null ? Number(data.turnDistM) : null); /* v10.26 */
+        turnZoom2.update(data.engine ? engTurnDist2() : (data.turnDistM != null ? Number(data.turnDistM) : null)); /* v11.00 own-route turn */
         var lat = Number(data.lat), lng = Number(data.lng);
         var firstReal2 = false, bigJump2 = false;
         if (data.real === false) { /* v10.6 no phone fix yet: never feed Dubai default as GPS */ }
@@ -3475,7 +3602,8 @@
              display-snapped pos + road heading. Jam routePts is
              trimmed/stale/fallback-null, so Jam-only snap often
              never fired = van off line, tilted, line behind. */
-          lastDisp2 = (isFinite(Number(data.dispLat)) && isFinite(Number(data.dispLng)))
+          if (data.engine) engOnGps2(data); /* v11.00 single engine: route/reroute/ETA here */
+          lastDisp2 = (!data.engine && isFinite(Number(data.dispLat)) && isFinite(Number(data.dispLng)))
             ? { lat: Number(data.dispLat), lng: Number(data.dispLng),
                 heading: (data.dispHeading != null && isFinite(Number(data.dispHeading))) ? Number(data.dispHeading) : null }
             : null;
@@ -3495,8 +3623,10 @@
           /* v10.81 nose along route segment, never stale north.
              Driving opposite the line (>120deg at speed) keeps
              travel heading until reroute lands. */
-          var _rb2 = (dispH2 == null) ? hkRouteBearing(disp2, (data.route && data.route.length > 1) ? data.route
-            : (searchRoutePts2 || (routeDrawer2 ? routeDrawer2.routePts() : null))) : null; /* v10.94 one heading writer: route-bearing flip each msg = dance */
+          var _rb2 = (dispH2 == null) ? hkRouteBearing(disp2, data.engine
+            ? (searchRoutePts2 || engPts2)
+            : ((data.route && data.route.length > 1) ? data.route
+            : (searchRoutePts2 || (routeDrawer2 ? routeDrawer2.routePts() : null)))) : null; /* v10.94 one heading writer: route-bearing flip each msg = dance */
           if (_rb2 != null) {
             var _sp2 = Number(data.speedKmh) || 0;
             var _dh2 = Math.abs(((_rb2 - Number(dispH2 || 0) + 540) % 360) - 180);
@@ -3566,7 +3696,7 @@
         stopGuard2(); pendingMsg2 = null; paused2 = false; HK_PAUSED = false; /* HEAT */
         try { follower2.setActive(false); } catch (e) {}
         try { turnZoom2.userZoom(); } catch (e) {} /* stops its interval */
-        searchRouteSeq2++; searchRouteBusy2 = false; /* in-flight route draw lands nowhere */
+        searchRouteSeq2++; searchRouteBusy2 = false; engSeq2++; engQueued2 = false; /* in-flight route draw lands nowhere */
         try { jamTime2.hide(); } catch (e) {}
         try { speedPill2.set(null); } catch (e) {}
         if (searchEl2) searchEl2.style.display = 'none'; /* no Places spend from a dead map */
@@ -3594,7 +3724,7 @@
     return standalonePromise;
   }
 
-  window.HKTraffic = { attach: attach, standalone: standalone, placesSearch: hkGooglePlaces,
+  window.HKTraffic = { attach: attach, standalone: standalone, placesSearch: hkGooglePlaces, _engDecide: hkEngDecide, _osrmRoute: hkOsrmRoute,
     clearSharedCache: function () { HK_SHARED_CACHE = []; HK_SHARED_AT = 0;
       try { localStorage.removeItem('hk_shared_places_v1'); } catch (e) {}
       try { localStorage.removeItem('hk_recent_places'); } catch (e) {}
