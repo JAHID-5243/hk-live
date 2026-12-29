@@ -330,10 +330,10 @@
       HK_MOVING_UNTIL = Date.now() + 4000;
   }
   function hkMoving() { return Date.now() < HK_MOVING_UNTIL; }
-  function hkGlideMs() {
-    if (HK_THERMAL >= 3) return hkMoving() ? 167 : 250;
-    if (HK_THERMAL >= 2) return hkMoving() ? 125 : 200;
-    return hkMoving() ? 50 : 167;
+  function hkGlideMs() { /* v10.94 Google-smooth: moving 30fps, hot 20/15fps (was 20/8/6 = stop-go shake on hot phone); parked eco same */
+    if (HK_THERMAL >= 3) return hkMoving() ? 67 : 250;
+    if (HK_THERMAL >= 2) return hkMoving() ? 50 : 200;
+    return hkMoving() ? 33 : 167;
   }
   function hkSetThermal(level) {
     var v = Number(level) || 0;
@@ -355,7 +355,7 @@
     /* v10.83: 5m skip made camera jump ~360ms steps at speed;
        moving skip only <1m/<0.5deg so camera glides with van,
        parked keeps 5m/2deg eco skip. */
-    return hkMoving() ? (Math.hypot(dx, dy) < 1 && dh < 0.5)
+    return hkMoving() ? (Math.hypot(dx, dy) < 0.5 && dh < 0.3) /* v10.94 camera every frame like Google */
                       : (Math.hypot(dx, dy) < 5 && dh < 2);
   }
   var NAV_ANCHOR_Y = 0.72;
@@ -1911,10 +1911,14 @@
           reset(); lastRaw = rawC; lastRawT = now; return null;
         }
         var effKmh;
+        var _moveKmh = (dtRaw >= 0.4 && lastRaw) ? Math.min(160, rawJump / dtRaw * 3.6) : null; /* v10.94 */
         if (givenKmh != null) effKmh = givenKmh;
         else if (prevSFix != null && dtRaw >= 0.4 && !geomChanged)
           effKmh = Math.min(160, Math.abs(pr.s - prevSFix) / dtRaw * 3.6);
         else effKmh = lastEffKmh;
+        /* v10.94 speed pill lags/reads 0 while driving (screenshots):
+           real movement wins, else anchor froze van then jump = stop-go */
+        if (_moveKmh != null && _moveKmh > effKmh) effKmh = _moveKmh;
         lastEffKmh = effKmh;
         if (active && !geomChanged && predictedS != null &&
             Math.abs(pr.s - predictedS) > 150 && rawJump > 100 && dtRaw > 0 && dtRaw < 4) {
@@ -1924,7 +1928,7 @@
         if (anchor) {
           var fromAnchor = distM(rawC, anchor.raw);
           anchorMoveN = effKmh >= 3 ? anchorMoveN + 1 : 0;
-          var release = effKmh > 8 || fromAnchor >= 12 || /* v10.86 parent speed may lag 0: real movement releases */
+          var release = effKmh > 8 || fromAnchor >= 8 || /* v10.94 */ /* v10.86 parent speed may lag 0: real movement releases */
             (effKmh >= 3 && fromAnchor >= 15) || anchorMoveN >= 2;
           if (!release) { /* parked jitter <15m (or slow drift): hold */
             prevSFix = pr.s; lastRaw = rawC; lastRawT = now; lastFixT = now; lastPosT = now;
@@ -1950,7 +1954,7 @@
         dir = (dhSeg > 120 && effKmh > 8) ? -1 : 1;
         speedMs = Math.min(55, effKmh / 3.6);
         lastFixT = now; lastPosT = now; lastRaw = rawC; lastRawT = now;
-        if (effKmh < 3) { /* parked: anchor on the line, no drift */
+        if (effKmh < 3 && rawJump < 3) { /* v10.94 parked only if truly still: anchor, no drift */
           sDisp = sFix; speedMs = 0;
           var ap = pointAt(sDisp);
           anchor = { pos: { lat: ap.lat, lng: ap.lng }, raw: rawC };
@@ -2023,7 +2027,7 @@
          then surge. Critically-damped spring (tau 750ms) with
          velocity feed-forward: van velocity itself is continuous,
          a fix can only bend it gradually. Same pos drives camera. */
-      var tau = 280, /* v10.87 quicker spring = van at real speed, still smooth */ steps /* v10.38 van a bit faster, critically damped smooth */ /* v10.37 Jahid: van too slow; spring quicker to real speed, still critically damped = smooth, no stick/surge */ = Math.max(1, Math.ceil(dt / 16.7)), h = dt / steps;
+      var tau = (snap && snap.pos) ? 110 : 200, /* v10.94 snap posAt already smooth: light spring only, no triple lag */ steps /* v10.38 van a bit faster, critically damped smooth */ /* v10.37 Jahid: van too slow; spring quicker to real speed, still critically damped = smooth, no stick/surge */ = Math.max(1, Math.ceil(dt / 16.7)), h = dt / steps;
       for (var i = 0; i < steps; i++) {
         var aLat = (pred.lat - cur.lat) * 1000000 / (tau * tau) + 2 * (velEffLat - curVel.lat) * 1000 / tau;
         var aLng = (pred.lng - cur.lng) * 1000000 / (tau * tau) + 2 * (velEffLng - curVel.lng) * 1000 / tau;
@@ -2033,9 +2037,9 @@
         cur.lat += curVel.lat * h / 1000; cur.lng += curVel.lng * h / 1000;
       }
       var dh = ((targetH - curH + 540) % 360) - 180;
-      var _hs = dh * (1 - Math.exp(-dt / 600)); /* v10.92 disco kill: max 75deg/sec */
-      var _hcap = 75 * dt / 1000; if (_hs > _hcap) _hs = _hcap; else if (_hs < -_hcap) _hs = -_hcap;
-      if (Math.abs(dh) < 2) _hs = 0;
+      var _hs = dh * (1 - Math.exp(-dt / 350)); /* v10.94 one heading writer, smooth turn max 90deg/sec */
+      var _hcap = 90 * dt / 1000; if (_hs > _hcap) _hs = _hcap; else if (_hs < -_hcap) _hs = -_hcap;
+      if (Math.abs(dh) < 1) _hs = 0;
       curH = normalizeHeading(curH + _hs);
       onFrame({ lat: cur.lat, lng: cur.lng }, curH);
       /* HEAT: stop when converged + parked (speed<1 km/h, dist<0.5m)
@@ -2059,9 +2063,13 @@
       else lastT = 0;
     }
     return {
-      fix: function (p, heading, speedKmh) {
+      fix: function (p, heading, speedKmh, fixTs) { /* v10.94 fixTs: prediction age from real fix time */
         if (!p || !isFinite(p.lat) || !isFinite(p.lng)) return;
         if (speedKmh != null && isFinite(Number(speedKmh))) lastSpeedKmh = Number(speedKmh); /* HEAT */
+        if (target && lastFixT) { var _mdt = (Date.now() - lastFixT) / 1000;
+          if (_mdt > 0.2 && _mdt < 8) { var _mk = distM(p, target) / _mdt * 3.6;
+            if (_mk > (lastSpeedKmh || 0) && _mk < 160) lastSpeedKmh = _mk; } } /* v10.94 movement speed truth */
+        speedKmh = lastSpeedKmh;
         hkNoteMoving(speedKmh); if(target&&lastFixT){var _dtm=(Date.now()-lastFixT)/1000; if(_dtm>0.2&&_dtm<8) hkNoteMoving(distM(p,target)/_dtm*3.6);} /* v10.85 chip 0 holeo movement=moving */
         var now = Date.now();
         if (!cur) { cur = { lat: p.lat, lng: p.lng }; curH = targetH = normalizeHeading(heading || 0); }
@@ -2134,13 +2142,13 @@
         }
         if (!target || distM(p, target) >= 0.5) { lastDistinctT = now; parkedSince = 0; } /* v10.34 + HEAT */
         target = { lat: p.lat, lng: p.lng };
-        if (_mvB != null && !(speedKmh != null && isFinite(Number(speedKmh)) && Number(speedKmh) < 3)) {
-          targetH = _mvB;
+        if (_mvB != null && heading == null && !(speedKmh != null && isFinite(Number(speedKmh)) && Number(speedKmh) < 3)) {
+          targetH = _mvB; /* v10.94 movement bearing only when no road heading: writers fighting = dance */
         } else if (heading != null && isFinite(Number(heading)) &&
             !(speedKmh != null && isFinite(Number(speedKmh)) && Number(speedKmh) < 3)) {
           targetH = normalizeHeading(heading);
         }
-        lastFixT = now; kick();
+        lastFixT = (fixTs && Math.abs(now - fixTs) < 10000) ? fixTs : now; kick(); /* v10.94 */
       },
       snap: function (p, heading) {
         if (!p || !isFinite(p.lat) || !isFinite(p.lng)) return;
@@ -2566,7 +2574,7 @@
         routeDrawer ? routeDrawer.routePts() : null, Date.now());
       var disp = snapDisp || view;
       var dispH = (snapDisp && snapDisp.heading != null) ? snapDisp.heading : view.heading;
-      var _rb = hkRouteBearing(disp, routeDrawer ? routeDrawer.routePts() : null); /* v10.81 */
+      var _rb = (dispH == null) ? hkRouteBearing(disp, routeDrawer ? routeDrawer.routePts() : null) : null; /* v10.94 one heading writer */
       if (_rb != null) dispH = _rb;
       if (follower) follower.snap(disp, dispH);
       try {
@@ -3442,22 +3450,23 @@
             : null;
           var _vanIn2 = lastDisp2 || lastPos;
           var _vanH2 = (lastDisp2 && lastDisp2.heading != null) ? lastDisp2.heading : data.heading;
+          var _fixTs2 = (data.fixTs && Math.abs(Date.now() - data.fixTs) < 10000) ? data.fixTs : Date.now(); /* v10.94 */
           snapDisp2 = vanSnap2.fix(_vanIn2, _vanH2, data.speedKmh,
-            routeDrawer2 ? routeDrawer2.routePts() : null, Date.now());
+            routeDrawer2 ? routeDrawer2.routePts() : null, _fixTs2);
           var disp2 = snapDisp2 || _vanIn2;
           var dispH2 = (snapDisp2 && snapDisp2.heading != null) ? snapDisp2.heading : _vanH2;
           /* v10.81 nose along route segment, never stale north.
              Driving opposite the line (>120deg at speed) keeps
              travel heading until reroute lands. */
-          var _rb2 = hkRouteBearing(disp2, (data.route && data.route.length > 1) ? data.route
-            : (searchRoutePts2 || (routeDrawer2 ? routeDrawer2.routePts() : null)));
+          var _rb2 = (dispH2 == null) ? hkRouteBearing(disp2, (data.route && data.route.length > 1) ? data.route
+            : (searchRoutePts2 || (routeDrawer2 ? routeDrawer2.routePts() : null))) : null; /* v10.94 one heading writer: route-bearing flip each msg = dance */
           if (_rb2 != null) {
             var _sp2 = Number(data.speedKmh) || 0;
             var _dh2 = Math.abs(((_rb2 - Number(dispH2 || 0) + 540) % 360) - 180);
             if (!(_sp2 > 8 && _dh2 > 120)) dispH2 = _rb2;
           }
           if(!dot2Shown){ dot2Shown = true; dot2 = makeVan(maps, state.map, disp2, dispH2); if(data.van) dot2.setVan(data.van); }
-          follower2.fix(disp2, dispH2, data.speedKmh); /* always track, even inspecting */
+          follower2.fix(disp2, dispH2, data.speedKmh, _fixTs2); /* v10.94 always track, even inspecting */
           /* v10.33 raw head removed: follower smoothed head only */
           if (searchRouteDest2 && !searchRoutePts2) drawSearchRoute2(); /* v10.30 */
           if (!follow2 && dot2) { dot2.setPosition(disp2); dot2.setHeading(dispH2); }
