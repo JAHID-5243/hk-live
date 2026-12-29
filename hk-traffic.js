@@ -321,7 +321,7 @@
      Google TrafficLayer OFF (wrapper below blocks every re-attach
      until thermal drops; ETA badge/line/van keep working). */
   var HK_THERMAL = 0, HK_TRAFFIC_STATES = [];
-  function hkGlideMs() { return HK_THERMAL >= 3 ? 200 : (HK_THERMAL >= 2 ? 125 : 100); }
+  function hkGlideMs() { return HK_THERMAL >= 3 ? 250 : (HK_THERMAL >= 2 ? 200 : 167); } /* v10.82 light Jam: camera/van ~6fps normal, 5/4fps hot (was 10/8/5) */
   function hkSetThermal(level) {
     var v = Number(level) || 0;
     if (v === HK_THERMAL) return;
@@ -339,7 +339,7 @@
     var dy = (center.lat - last.lat) * 111320;
     var dx = (center.lng - last.lng) * 111320 * Math.cos(center.lat * Math.PI / 180);
     var dh = Math.abs(((heading - (lastHeading || 0) + 540) % 360) - 180);
-    return Math.hypot(dx, dy) < 2 && dh < 1; /* HEAT: skip moveCamera <2m/<1deg */
+    return Math.hypot(dx, dy) < 5 && dh < 2; /* v10.82 light: skip moveCamera <5m/<2deg */
   }
   var NAV_ANCHOR_Y = 0.72;
   function navAnchor(gmap, el, pos, heading) {
@@ -376,9 +376,22 @@
       fullscreenControl: false, /* our own ⛶ in the spaced stack */
       zoomControl: false, /* pinch / double-tap zoom; native +/- overlapped stack */
       clickableIcons: false,
+      keyboardShortcuts: false, /* v10.82 light */
       headingInteractionEnabled: true, /* v10.29 hand two-finger rotate */
-      tiltInteractionEnabled: true,
-      rotateControl: true
+      tiltInteractionEnabled: false, /* v10.82 light: flat map, no 3D tilt render */
+      tilt: 0,
+      rotateControl: false,
+      /* v10.82 light Jam: POI/transit/labels off, road + traffic
+         layer + blue line + van only. Arterial road names kept. */
+      styles: [
+        { featureType: 'poi', stylers: [{ visibility: 'off' }] },
+        { featureType: 'transit', stylers: [{ visibility: 'off' }] },
+        { featureType: 'administrative', elementType: 'labels', stylers: [{ visibility: 'off' }] },
+        { featureType: 'landscape.man_made', elementType: 'labels', stylers: [{ visibility: 'off' }] },
+        { featureType: 'water', elementType: 'labels', stylers: [{ visibility: 'off' }] },
+        { featureType: 'road.local', elementType: 'labels', stylers: [{ visibility: 'off' }] },
+        { featureType: 'road', elementType: 'labels.icon', stylers: [{ visibility: 'off' }] }
+      ]
     };
     /* Heading rotation needs Google's vector map. No Map ID is
        needed for this; if vector creation is unavailable, fall
@@ -397,7 +410,7 @@
        + heading interaction on (was silently north-locked). */
     try{ if(gmap.getRenderingType && gmap.getRenderingType()!=='VECTOR' && gmap.setRenderingType) gmap.setRenderingType((maps.RenderingType&&maps.RenderingType.VECTOR)||'VECTOR'); }catch(e){} /* v10.32 */
     try{ if(gmap.setHeadingInteractionEnabled) gmap.setHeadingInteractionEnabled(true); }catch(e){}
-    try{ if(gmap.setTiltInteractionEnabled) gmap.setTiltInteractionEnabled(true); }catch(e){}
+    try{ if(gmap.setTiltInteractionEnabled) gmap.setTiltInteractionEnabled(false); if(gmap.setTilt) gmap.setTilt(0); }catch(e){} /* v10.82 light flat */
     var traffic = new maps.TrafficLayer({ autoRefresh: false }) /* v10.7 data: manual 5-min refresh below */;
     var _trafficSetMap = traffic.setMap.bind(traffic);
     traffic.setMap = function (m) { _trafficSetMap(HK_THERMAL >= 3 ? null : m); }; /* v10.71 eco: severe heat = traffic layer off, no re-attach */
@@ -405,16 +418,13 @@
     var state = { map: gmap, traffic: traffic, trafficOn: true, buildings: false, mapType: 'default' };
     HK_TRAFFIC_STATES.push(state); /* v10.71 eco: thermal restore registry */
     try {
-      var saved = localStorage.getItem('hkGoogleMapType');
-      if (saved === 'satellite') { gmap.setMapTypeId('hybrid'); state.mapType = saved; }
-      else if (saved === 'terrain') { gmap.setMapTypeId('terrain'); state.mapType = saved; }
+      /* v10.82 light: always open plain roadmap (hybrid/terrain
+         tiles heavy); layers button can still switch manually. */
       /* v8.9: jam red/green lines ALWAYS on when this map opens.
          A saved '0' from an old layers tap hid them forever. */
       traffic.setMap(document.hidden ? null : gmap); state.trafficOn = true; /* HEAT */
       try { localStorage.removeItem('hkGoogleTraffic'); } catch (e2) {}
-      if (localStorage.getItem('hkGoogleBuildings') === '1') {
-        state.buildings = true; if (gmap.setTilt) gmap.setTilt(45);
-      }
+      state.buildings = false; /* v10.82 light: no auto raised buildings */
     } catch (e) {}
     /* v10.7 data: traffic refresh 5-min, visible only; hidden = layer off */
     var trafficTimer = setInterval(function(){ try{ if(document.hidden||!state.trafficOn||state.visible===false) return; traffic.setMap(null); traffic.setMap(gmap); }catch(e){} }, 300000);
@@ -2135,9 +2145,9 @@
           var cur = gmap.getZoom() || target;
           var d = target - cur;
           if (Math.abs(d) < 0.06) { gmap.setZoom(target); clearInterval(timer); timer = null; return; }
-          gmap.setZoom(cur + Math.max(-0.24, Math.min(0.24, d * 0.55))); /* v10.71 eco: 100ms gate, same zoom speed */
+          gmap.setZoom(cur + Math.max(-0.4, Math.min(0.4, d * 0.55))); /* v10.82 light: 167ms gate, same zoom speed */
         } catch (e) { clearInterval(timer); timer = null; }
-      }, 100); /* v10.71 eco: turn-zoom max 10fps */
+      }, 167); /* v10.82 light: turn-zoom ~6fps */
     }
     return {
       update: function (distM) {
