@@ -331,9 +331,9 @@
   }
   function hkMoving() { return Date.now() < HK_MOVING_UNTIL; }
   function hkGlideMs() { /* v10.94 Google-smooth: moving 30fps, hot 20/15fps (was 20/8/6 = stop-go shake on hot phone); parked eco same */
-    if (HK_THERMAL >= 3) return hkMoving() ? 67 : 250;
-    if (HK_THERMAL >= 2) return hkMoving() ? 50 : 200;
-    return hkMoving() ? 33 : 167;
+    if (HK_THERMAL >= 3) return hkMoving() ? 50 : 250; /* v11.01 20fps severe */
+    if (HK_THERMAL >= 2) return hkMoving() ? 33 : 200; /* v11.01 30fps moderate */
+    return hkMoving() ? 33 : 200; /* v11.01 30fps moving: van+camera same cadence (no skip) = smooth, half the render of 60fps = less heat; parked 5fps */
   }
   function hkSetThermal(level) {
     var v = Number(level) || 0;
@@ -354,7 +354,7 @@
     /* v10.83: 5m skip made camera jump ~360ms steps at speed;
        moving skip only <1m/<0.5deg so camera glides with van,
        parked keeps 5m/2deg eco skip. */
-    return hkMoving() ? (Math.hypot(dx, dy) < 0.5 && dh < 0.3) /* v10.94 camera every frame like Google */
+    return hkMoving() ? false /* v11.01 0.5m skip stepped camera ~28Hz while van glided 60 = shake; moveCamera every frame */
                       : (Math.hypot(dx, dy) < 5 && dh < 2);
   }
   var NAV_ANCHOR_Y = 0.72;
@@ -479,7 +479,7 @@
     var el=document.createElement('div');el.className='hk-gvan';
     var rot=document.createElement('div');rot.className='hk-gvan-rot';rot.innerHTML=vanHtml({});el.appendChild(rot); /* van visible from first frame */
     var cur={lat:pos.lat,lng:pos.lng},target={lat:pos.lat,lng:pos.lng};
-    var curH=normalizeHeading(heading||0),targetH=curH,vanSig='',glideTimer=null,lastT=0,topEl=null,lockUp=false; /* v10.98 follow: nose locked up, map rotates under it (Google) */
+    var curH=normalizeHeading(heading||0),targetH=curH,vanSig='',glideTimer=null,lastT=0,topEl=null,lockUp=false,pinScreen=false; /* v11.01 follow: van pinned fixed screen point, map moves under it (Google puck) */ /* v10.98 follow: nose locked up, map rotates under it (Google) */
     var overlay=new maps.OverlayView();
     overlay.onAdd=function(){var panes=overlay.getPanes();(panes.overlayMouseTarget||panes.overlayLayer).appendChild(el);};
     overlay.onRemove=function(){if(el.parentNode)el.parentNode.removeChild(el);};
@@ -487,19 +487,21 @@
       /* v10.22 van never disappears: if Google pane dropped the
          element (style/heading change), put it back on top. */
       if(!el.parentNode){try{var _pn=overlay.getPanes();if(_pn)(_pn.overlayMouseTarget||_pn.overlayLayer).appendChild(el);}catch(e){}}
-      el.style.zIndex='9999';el.style.display='block';el.style.visibility='visible';el.style.opacity='1';
-      var proj=overlay.getProjection();if(!proj)return;
-      var pt=proj.fromLatLngToDivPixel(new maps.LatLng(cur.lat,cur.lng));if(!pt)return;
+      if(!el._hkShown){el._hkShown=1;el.style.zIndex='9999';el.style.display='block';el.style.visibility='visible';el.style.opacity='1';} /* v11.01 no style writes per frame (heat) */
+      var pt=null;
+      if(pinScreen){try{var _dv=gmap.getDiv&&gmap.getDiv();if(_dv&&_dv.clientWidth>0&&_dv.clientHeight>0)pt={x:_dv.clientWidth/2,y:_dv.clientHeight*0.72};}catch(e){}} /* v11.01 no reproject: draw-before-camMove offset oscillated = van shake */
+      if(!pt){var proj=overlay.getProjection();if(!proj)return;
+      pt=proj.fromLatLngToDivPixel(new maps.LatLng(cur.lat,cur.lng));if(!pt)return;}
       var mh=0;try{mh=(typeof gmap.getHeading==='function'&&gmap.getHeading())||0;}catch(e){}
-      el.style.transform='translate('+(pt.x-40)+'px,'+(pt.y-40)+'px)'; /* v10.97 80px wrap centre */
+      var _tr='translate('+(pt.x-40).toFixed(1)+'px,'+(pt.y-40).toFixed(1)+'px)';if(el._hkTr!==_tr){el._hkTr=_tr;el.style.transform=_tr;} /* v11.01 write only on change; pinned puck = zero writes */
       /* v7.8 (Jahid video): TOP-DOWN van, nose along road/route
          line like Google. rel=heading-mapHeading: north/heading-up
          rel~0 nose UP the vertical line (side-view van lay across
          it, front right — wrong). East rel=90 nose right.
          Photo + plate never rotate: upright/readable. */
-      rot.style.transform='rotate(0deg)';
+      if(!rot._hkR0){rot._hkR0=1;rot.style.transform='rotate(0deg)';}
       if(!topEl||!topEl.isConnected) topEl=rot.querySelector('.hk-van-top'); /* HEAT: no query per frame */
-      if(topEl) topEl.style.transform='rotate('+((lockUp?0:(curH-mh))).toFixed(1)+'deg)'; /* v10.98 was curH-mh even in follow: draw ran before camMove, mh lagged a frame = nose flicker/shake, never straight */
+      if(topEl){var _rr='rotate('+((lockUp?0:(curH-mh))).toFixed(1)+'deg)';if(topEl._hkRr!==_rr){topEl._hkRr=_rr;topEl.style.transform=_rr;}} /* v11.01 write only on change */ /* v10.98 was curH-mh even in follow: draw ran before camMove, mh lagged a frame = nose flicker/shake, never straight */
     };
     overlay.setMap(gmap);
     function step(){ /* HEAT: 100ms setTimeout gate (10fps), no rAF */
@@ -517,13 +519,13 @@
       var wait=lastT?Math.max(0,hkGlideMs()-(Date.now()-lastT)):0; /* v10.71 eco */
       glideTimer=setTimeout(step,wait);}
     return {
-      setPosition:function(p){if(p&&isFinite(p.lat)&&isFinite(p.lng)){lockUp=false;target={lat:p.lat,lng:p.lng};kick();}},
+      setPosition:function(p){if(p&&isFinite(p.lat)&&isFinite(p.lng)){lockUp=false;pinScreen=false;target={lat:p.lat,lng:p.lng};kick();}},
       /* Follower drives van+camera from ONE smoothed position:
          exact set, no second lag, van stays centred. */
-      setPositionExact:function(p,h,lock){if(p&&isFinite(p.lat)&&isFinite(p.lng)){lockUp=!!lock;cur={lat:p.lat,lng:p.lng};target={lat:p.lat,lng:p.lng};
+      setPositionExact:function(p,h,lock,pin){if(p&&isFinite(p.lat)&&isFinite(p.lng)){lockUp=!!lock;pinScreen=!!pin;cur={lat:p.lat,lng:p.lng};target={lat:p.lat,lng:p.lng};
         if(h!=null&&isFinite(Number(h))){curH=normalizeHeading(h);targetH=curH;}
         if(glideTimer){clearTimeout(glideTimer);glideTimer=null;} lastT=0;overlay.draw();}}, /* HEAT: exact cancels glide */
-      setHeading:function(h){if(h!=null&&isFinite(Number(h))){lockUp=false;targetH=normalizeHeading(h);kick();}},
+      setHeading:function(h){if(h!=null&&isFinite(Number(h))){lockUp=false;pinScreen=false;targetH=normalizeHeading(h);kick();}},
       setVan:function(van){if(!van)return;var sig=JSON.stringify([van.src||'',van.photo||'',van.car||'',van.name||'',van.mark||'',van.offline?1:0]); /* full photo: same-length new photo must still replace */
         if(sig===vanSig)return;vanSig=sig;rot.innerHTML=vanHtml(van);topEl=null;overlay.draw();}, /* HEAT */
       redraw:function(){overlay.draw();kick();}, /* HEAT: resume glide after pause */
@@ -1534,7 +1536,7 @@
       if (headPos) {
         var _dy = (pos.lat - headPos.lat) * 111320;
         var _dx = (pos.lng - headPos.lng) * 111320 * Math.cos(pos.lat * Math.PI / 180);
-        if (Math.hypot(_dx, _dy) < 0.3) return;
+        if (Math.hypot(_dx, _dy) < 2.5) return; /* v11.01 setAt redraws whole polyline/frame = jank/shake; 2.5m head lag hidden under van */
       }
       headPos = { lat: pos.lat, lng: pos.lng };
       applyHead();
@@ -2648,7 +2650,7 @@
     var follower = makeFollower(function (pos, heading) {
       if (!visible || !googleState || document.hidden) return; /* HEAT */
       if (routeDrawer) routeDrawer.setHead(pos); /* v10.26 line attached to van */
-      if (dot) dot.setPositionExact(pos, heading, follow); /* v10.98 follow=nose locked up */
+      if (dot) dot.setPositionExact(pos, heading, follow, follow && !gesture.dragging && !gesture.pinching && Date.now()>=zoomPauseUntil); /* v11.01 pinned puck while camera follows */
       if (!follow) return; /* camera follow-only */
       if (gesture.dragging || gesture.pinching || Date.now()<zoomPauseUntil) { camLastT = 0; return; } /* v9.3 pinch/zoom: never fight hand */
       var anch = navAnchor(googleState.map, overlay, pos, heading); /* v10.28 camera = same smoothed pos as van */
@@ -3069,7 +3071,7 @@
         if (paused2 || document.hidden) return; /* HEAT */
         if (routeDrawer2) routeDrawer2.setHead(pos); /* v10.26 line attached */
         if (!follow2) return;
-        dot2.setPositionExact(pos, heading, true); /* v10.98 follow=nose locked up */
+        dot2.setPositionExact(pos, heading, true, !gesture2.dragging && !gesture2.pinching); /* v11.01 pinned puck */
         if (gesture2.dragging || gesture2.pinching) { camLastT2 = 0; return; } /* v9.2 */
         lastHeading2 = heading;
         var anch2f = navAnchor(state.map, container, pos, heading); /* v10.28 camera = same smoothed pos as van */
