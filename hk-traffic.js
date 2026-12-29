@@ -476,61 +476,66 @@
       (car?'<span class="hk-van-plate">'+escA(car)+'</span>':'')+'</div>';
   }
   function makeVan(maps,gmap,pos,heading){
-    var el=document.createElement('div');el.className='hk-gvan';
-    var rot=document.createElement('div');rot.className='hk-gvan-rot';rot.innerHTML=vanHtml({});el.appendChild(rot); /* van visible from first frame */
+    /* v11.03 SIMPLE MARKER van: pinned-puck overlay removed.
+       v11.01/v11.02 van invisible on phone (pane pixel math).
+       A plain google.maps.Marker at the van lat/lng always
+       shows. Icon = van SVG data-URI, rotated in 5deg buckets
+       only when heading really changes (heat). */
     var cur={lat:pos.lat,lng:pos.lng},target={lat:pos.lat,lng:pos.lng};
-    var curH=normalizeHeading(heading||0),targetH=curH,vanSig='',glideTimer=null,lastT=0,topEl=null,lockUp=false,pinScreen=false; /* v11.01 follow: van pinned fixed screen point, map moves under it (Google puck) */ /* v10.98 follow: nose locked up, map rotates under it (Google) */
-    var overlay=new maps.OverlayView();
-    overlay.onAdd=function(){var panes=overlay.getPanes();(panes.overlayMouseTarget||panes.overlayLayer).appendChild(el);};
-    overlay.onRemove=function(){if(el.parentNode)el.parentNode.removeChild(el);};
-    overlay.draw=function(){
-      /* v10.22 van never disappears: if Google pane dropped the
-         element (style/heading change), put it back on top. */
-      if(!el.parentNode){try{var _pn=overlay.getPanes();if(_pn)(_pn.overlayMouseTarget||_pn.overlayLayer).appendChild(el);}catch(e){}}
-      if(!el._hkShown||el.style.display==='none'||el.style.visibility==='hidden'){el._hkShown=1;el.style.zIndex='9999';el.style.display='block';el.style.visibility='visible';el.style.opacity='1';} /* v11.02 van ALWAYS visible: re-show if pane/style hid it */
-      var pt=null,proj=overlay.getProjection();if(!proj)return;
-      if(pinScreen){try{var _dv=gmap.getDiv&&gmap.getDiv();if(_dv&&_dv.clientWidth>0&&_dv.clientHeight>0&&proj.fromContainerPixelToLatLng){var _ll=proj.fromContainerPixelToLatLng(new maps.Point(_dv.clientWidth/2,_dv.clientHeight*0.72));if(_ll)pt=proj.fromLatLngToDivPixel(_ll);}}catch(e){pt=null;}} /* v11.02 BUG v11.01: raw screen px used as div-pixel (pane coords are world-offset) = van off-screen, line only. Convert container->div properly: fixed screen point, no shake */
-      if(!pt){pt=proj.fromLatLngToDivPixel(new maps.LatLng(cur.lat,cur.lng));if(!pt)return;} /* fallback: projected van pos, never invisible */
+    var curH=normalizeHeading(heading||0),targetH=curH,vanSig='',glideTimer=null,lastT=0,lockUp=false;
+    var mark='HK',plate='',iconDeg=null;
+    function iconFor(deg){
+      var svg=FALLBACK_VAN.replace('>HK<','>'+mark+'<')
+        .replace('<svg ','<svg xmlns="http://www.w3.org/2000/svg" ')
+        .replace('width="40" height="72"','width="80" height="80" viewBox="0 0 80 80"')
+        .replace('viewBox="0 0 42 76"','');
+      /* wrap van centred in 80x80, rotate about centre */
+      svg=svg.replace(/>(<ellipse)/,'><g transform="rotate('+deg+' 40 40) translate(19 2)">$1')
+             .replace('</svg>','</g></svg>');
+      return {url:'data:image/svg+xml;charset=UTF-8,'+encodeURIComponent(svg),
+        scaledSize:new maps.Size(80,80),anchor:new maps.Point(40,40)};
+    }
+    var marker=new maps.Marker({map:gmap,position:cur,icon:iconFor(0),
+      zIndex:9999,optimized:false,clickable:false});
+    function draw(){
       var mh=0;try{mh=(typeof gmap.getHeading==='function'&&gmap.getHeading())||0;}catch(e){}
-      var _tr='translate('+(pt.x-40).toFixed(1)+'px,'+(pt.y-40).toFixed(1)+'px)';if(el._hkTr!==_tr){el._hkTr=_tr;el.style.transform=_tr;} /* v11.01 write only on change; pinned puck = zero writes */
-      /* v7.8 (Jahid video): TOP-DOWN van, nose along road/route
-         line like Google. rel=heading-mapHeading: north/heading-up
-         rel~0 nose UP the vertical line (side-view van lay across
-         it, front right — wrong). East rel=90 nose right.
-         Photo + plate never rotate: upright/readable. */
-      if(!rot._hkR0){rot._hkR0=1;rot.style.transform='rotate(0deg)';}
-      if(!topEl||!topEl.isConnected) topEl=rot.querySelector('.hk-van-top'); /* HEAT: no query per frame */
-      if(topEl){var _rr='rotate('+((lockUp?0:(curH-mh))).toFixed(1)+'deg)';if(topEl._hkRr!==_rr){topEl._hkRr=_rr;topEl.style.transform=_rr;}} /* v11.01 write only on change */ /* v10.98 was curH-mh even in follow: draw ran before camMove, mh lagged a frame = nose flicker/shake, never straight */
-    };
-    overlay.setMap(gmap);
-    function step(){ /* HEAT: 100ms setTimeout gate (10fps), no rAF */
+      var rel=lockUp?0:normalizeHeading(curH-mh);
+      var bucket=Math.round(rel/5)*5%360;
+      if(bucket!==iconDeg){iconDeg=bucket;try{marker.setIcon(iconFor(bucket));}catch(e){}}
+      try{marker.setPosition(cur);}catch(e){}
+      if(!marker.getMap()){try{marker.setMap(gmap);}catch(e){}} /* never invisible */
+    }
+    function step(){
       glideTimer=null;if(hkHeatOff()){lastT=0;return;}
       var now=Date.now();
       var dt=lastT?Math.min(250,Math.max(1,now-lastT)):100;lastT=now;
       var k=1-Math.exp(-dt/280);
       cur.lat+=(target.lat-cur.lat)*k;cur.lng+=(target.lng-cur.lng)*k;
-      var dh=((targetH-curH+540)%360)-180;var _vs=dh*(1-Math.exp(-dt/300));var _vc=90*dt/1000;if(_vs>_vc)_vs=_vc;else if(_vs<-_vc)_vs=-_vc;if(Math.abs(dh)<2)_vs=0;curH=normalizeHeading(curH+_vs); /* v10.92 no disco */
-      overlay.draw();
+      var dh=((targetH-curH+540)%360)-180;var _vs=dh*(1-Math.exp(-dt/300));var _vc=90*dt/1000;if(_vs>_vc)_vs=_vc;else if(_vs<-_vc)_vs=-_vc;if(Math.abs(dh)<2)_vs=0;curH=normalizeHeading(curH+_vs);
+      draw();
       if(Math.abs(target.lat-cur.lat)>1e-7||Math.abs(target.lng-cur.lng)>1e-7||Math.abs(dh)>0.5)
         kick();else lastT=0;
     }
-    function kick(){if(glideTimer||hkHeatOff())return; /* HEAT */
-      var wait=lastT?Math.max(0,hkGlideMs()-(Date.now()-lastT)):0; /* v10.71 eco */
+    function kick(){if(glideTimer||hkHeatOff())return;
+      var wait=lastT?Math.max(0,hkGlideMs()-(Date.now()-lastT)):0;
       glideTimer=setTimeout(step,wait);}
+    draw();
     return {
-      setPosition:function(p){if(p&&isFinite(p.lat)&&isFinite(p.lng)){lockUp=false;pinScreen=false;target={lat:p.lat,lng:p.lng};kick();}},
-      /* Follower drives van+camera from ONE smoothed position:
-         exact set, no second lag, van stays centred. */
-      setPositionExact:function(p,h,lock,pin){if(p&&isFinite(p.lat)&&isFinite(p.lng)){lockUp=!!lock;pinScreen=!!pin;cur={lat:p.lat,lng:p.lng};target={lat:p.lat,lng:p.lng};
+      setPosition:function(p){if(p&&isFinite(p.lat)&&isFinite(p.lng)){lockUp=false;target={lat:p.lat,lng:p.lng};kick();}},
+      setPositionExact:function(p,h,lock){if(p&&isFinite(p.lat)&&isFinite(p.lng)){lockUp=!!lock;cur={lat:p.lat,lng:p.lng};target={lat:p.lat,lng:p.lng};
         if(h!=null&&isFinite(Number(h))){curH=normalizeHeading(h);targetH=curH;}
-        if(glideTimer){clearTimeout(glideTimer);glideTimer=null;} lastT=0;overlay.draw();}}, /* HEAT: exact cancels glide */
-      setHeading:function(h){if(h!=null&&isFinite(Number(h))){lockUp=false;pinScreen=false;targetH=normalizeHeading(h);kick();}},
-      setVan:function(van){if(!van)return;var sig=JSON.stringify([van.src||'',van.photo||'',van.car||'',van.name||'',van.mark||'',van.offline?1:0]); /* full photo: same-length new photo must still replace */
-        if(sig===vanSig)return;vanSig=sig;rot.innerHTML=vanHtml(van);topEl=null;overlay.draw();}, /* HEAT */
-      redraw:function(){overlay.draw();kick();}, /* HEAT: resume glide after pause */
-      resume:function(){overlay.draw();kick();},
-      remove:function(){if(glideTimer){clearTimeout(glideTimer);glideTimer=null;} /* HEAT: remove cancels */
-        try{overlay.setMap(null);}catch(e){} if(el.parentNode)el.parentNode.removeChild(el);}
+        if(glideTimer){clearTimeout(glideTimer);glideTimer=null;} lastT=0;draw();}},
+      setHeading:function(h){if(h!=null&&isFinite(Number(h))){lockUp=false;targetH=normalizeHeading(h);kick();}},
+      setVan:function(van){if(!van)return;var sig=JSON.stringify([van.car||'',van.mark||'',van.offline?1:0]);
+        if(sig===vanSig)return;vanSig=sig;
+        mark=String(van.mark||'HK').replace(/[^A-Za-z0-9]/g,'').slice(0,2).toUpperCase();if(mark!=='JD')mark='HK';
+        plate=String(van.car||'').slice(0,40);
+        try{marker.setLabel(plate?{text:plate,color:'#111827',fontSize:'11px',fontWeight:'700',className:'hk-van-marker-label'}:null);}catch(e){}
+        iconDeg=null;draw();},
+      redraw:function(){draw();kick();},
+      resume:function(){draw();kick();},
+      remove:function(){if(glideTimer){clearTimeout(glideTimer);glideTimer=null;}
+        try{marker.setMap(null);}catch(e){}}
     };
   }
   /* Smooth speed pill, same rolling number as base map. */
@@ -2649,7 +2654,7 @@
     var follower = makeFollower(function (pos, heading) {
       if (!visible || !googleState || document.hidden) return; /* HEAT */
       if (routeDrawer) routeDrawer.setHead(pos); /* v10.26 line attached to van */
-      if (dot) dot.setPositionExact(pos, heading, follow, follow && !gesture.dragging && !gesture.pinching && Date.now()>=zoomPauseUntil); /* v11.01 pinned puck while camera follows */
+      if (dot) dot.setPositionExact(pos, heading, follow); /* v11.03 simple marker van */
       if (!follow) return; /* camera follow-only */
       if (gesture.dragging || gesture.pinching || Date.now()<zoomPauseUntil) { camLastT = 0; return; } /* v9.3 pinch/zoom: never fight hand */
       var anch = navAnchor(googleState.map, overlay, pos, heading); /* v10.28 camera = same smoothed pos as van */
@@ -3070,7 +3075,7 @@
         if (paused2 || document.hidden) return; /* HEAT */
         if (routeDrawer2) routeDrawer2.setHead(pos); /* v10.26 line attached */
         if (!follow2) return;
-        dot2.setPositionExact(pos, heading, true, !gesture2.dragging && !gesture2.pinching); /* v11.01 pinned puck */
+        dot2.setPositionExact(pos, heading, true); /* v11.03 simple marker van */
         if (gesture2.dragging || gesture2.pinching) { camLastT2 = 0; return; } /* v9.2 */
         lastHeading2 = heading;
         var anch2f = navAnchor(state.map, container, pos, heading); /* v10.28 camera = same smoothed pos as van */
