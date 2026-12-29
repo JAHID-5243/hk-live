@@ -3031,7 +3031,7 @@
          empty route every 700ms when no delivery/nav run - that
          must not erase the search line. Real route wins. */
       var searchRouteDest2 = null, searchRoutePts2 = null, searchPrevPos2 = null, searchAlts2 = [], searchMainMin2 = 0; /* v25 */
-      var searchRouteSeq2 = 0, searchRouteAt2 = 0, searchRouteBusy2 = false, searchOffN2 = 0; /* v22 */
+      var searchRouteSeq2 = 0, searchRouteAt2 = 0, searchRouteBusy2 = false, searchOffN2 = 0; /* v22 */ var needRouteAt2 = 0; var jamOpenAt2 = Date.now(); /* v10.90 */
       function chooseSearchAlt2(ai) {
         var a = searchAlts2[ai]; if (!a || !searchRouteDest2) return;
         var old = { pts: searchRoutePts2, min: searchMainMin2 };
@@ -3130,7 +3130,7 @@
         follower2.snap(disp2, dispH2);
         try {
           if (zoomStreet) {
-            zoomGuard2Until = Date.now() + 800; userZoomed2 = false;
+            zoomGuard2Until = Date.now() + 2500; userZoomed2 = false; /* v10.90 slow zoom_changed after 800ms marked userZoomed = stuck city zoom */
             state.map.setZoom(LIVE_ZOOM); /* v10.24 dot: 200-300m on van */
             if (state.traffic && !paused2 && !document.hidden) state.traffic.setMap(state.map); /* HEAT */
           }
@@ -3384,7 +3384,8 @@
             routeDrawer2.update(data.route, data.stops,
               { fallback: !!data.fallback, rerouting: !!data.rerouting, alts: data.alts || [],
                 onAlt: function (ai) { try { parent.postMessage({ type: 'hk-traffic-alt', i: ai }, '*'); } catch (e) {} } });
-          } else if (!searchRouteDest2 && data.route !== null) { /* v10.88 route:null = unchanged, keep line */
+          } else if (data.route === null && !searchRouteDest2 && routeDrawer2 && !routeDrawer2.hasLine() && data.stops && data.stops.length && Date.now() - needRouteAt2 > 3000) { needRouteAt2 = Date.now(); try { parent.postMessage({ type: 'hk-traffic-need-route' }, '*'); } catch (e) {} } /* v10.90 route:null but this Jam never got the line */
+          else if (!searchRouteDest2 && data.route !== null) { /* v10.88 route:null = unchanged, keep line */
             routeDrawer2.update(data.route, data.stops,
               { fallback: !!data.fallback, clear: !!data.clear, rerouting: !!data.rerouting, alts: data.alts || [],
                 onAlt: function (ai) { try { parent.postMessage({ type: 'hk-traffic-alt', i: ai }, '*'); } catch (e) {} } });
@@ -3492,7 +3493,7 @@
             if (state.trafficOn && state.traffic && !paused2 && !document.hidden &&
                 state.traffic.getMap() !== state.map)
               state.traffic.setMap(state.map); /* HEAT: never re-attach while paused/hidden */
-            if (!userZoomed2 && state.map.getZoom() < FOLLOW_ZOOM_MIN) state.map.setZoom(LIVE_ZOOM); /* v10.27 follow zoom band */
+            if (state.map.getZoom() < FOLLOW_ZOOM_MIN && (!userZoomed2 || (Date.now() - jamOpenAt2 < 15000 && !manualPan2))) { zoomGuard2Until = Date.now() + 2500; userZoomed2 = false; state.map.setZoom(LIVE_ZOOM); } /* v10.90 city zoom while following = heal to street; hand pan still wins */
             var cc2 = state.map.getCenter();
             var anch2 = navAnchor(state.map, container, follower2.current() || lastPos, lastHeading2); /* v10.33 */
             var dy2 = (anch2.lat - cc2.lat()) * 111320;
@@ -3506,6 +3507,7 @@
       }
       window.addEventListener('message', onStandaloneMessage);
       setFollow2(true); /* start following: ◎ hidden, van centred */
+      if (gotRealFix2) centerOnDot2(view && view.heading, true); /* v10.90 Jam opens street zoom on van, never city */
       /* v10.16: guard only keeps camera centred while following;
          manual view is never pulled back to live. */
       startGuard2(); /* HEAT: guard 2000ms, stopped while paused/hidden */
