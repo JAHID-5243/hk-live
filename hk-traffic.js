@@ -900,6 +900,43 @@
     return best;
   }
 
+  /* v10.81 van nose = route segment bearing. Parked/slow:
+     dispHeading null + stale heading 0 made van vertical on a
+     diagonal NW-SE road. Bearing from nearest route point to
+     a point 30m ahead along the route (stable on curves). */
+  function hkRouteBearing(p, pts) {
+    if (!p || !pts || pts.length < 2) return null;
+    var kx = 111320 * Math.cos(p.lat * Math.PI / 180);
+    var bd = Infinity, bi = 0, btt = 0;
+    for (var i = 0; i + 1 < pts.length; i++) {
+      var a = pts[i], b = pts[i + 1];
+      if (!isFinite(a.lat) || !isFinite(b.lat)) continue;
+      var ax = (a.lng - p.lng) * kx, ay = (a.lat - p.lat) * 111320;
+      var ex = (b.lng - a.lng) * kx, ey = (b.lat - a.lat) * 111320;
+      var len2 = ex * ex + ey * ey; if (!len2) continue;
+      var tt = Math.max(0, Math.min(1, -(ax * ex + ay * ey) / len2));
+      var d = Math.hypot(ax + ex * tt, ay + ey * tt);
+      if (d < bd) { bd = d; bi = i; btt = tt; }
+    }
+    if (bd > 100) return null; /* off route: travel heading wins */
+    function ptAt(i, tt) { var a = pts[i], b = pts[i + 1];
+      return { x: (a.lng + (b.lng - a.lng) * tt - p.lng) * kx,
+               y: (a.lat + (b.lat - a.lat) * tt - p.lat) * 111320 }; }
+    var from = ptAt(bi, btt), ahead = null, need = 30;
+    for (var j = bi; j + 1 < pts.length && !ahead; j++) {
+      var seg = Math.hypot((pts[j + 1].lng - pts[j].lng) * kx,
+                           (pts[j + 1].lat - pts[j].lat) * 111320);
+      var start = (j === bi) ? btt : 0, remain = seg * (1 - start);
+      if (remain >= need) ahead = ptAt(j, start + need / seg);
+      else need -= remain;
+    }
+    if (!ahead) { /* near route end: bearing of last stretch */
+      var last = pts[pts.length - 1];
+      ahead = { x: (last.lng - p.lng) * kx, y: (last.lat - p.lat) * 111320 };
+      if (Math.hypot(ahead.x - from.x, ahead.y - from.y) < 3) return null;
+    }
+    return normalizeHeading(Math.atan2(ahead.x - from.x, ahead.y - from.y) * 180 / Math.PI);
+  }
   /* v10.43 van nose opposite route direction? Movement
      vector vs route direction at nearest segment. Same-road
      opposite driving keeps distance ~0, so distance-only
@@ -2482,6 +2519,8 @@
         routeDrawer ? routeDrawer.routePts() : null, Date.now());
       var disp = snapDisp || view;
       var dispH = (snapDisp && snapDisp.heading != null) ? snapDisp.heading : view.heading;
+      var _rb = hkRouteBearing(disp, routeDrawer ? routeDrawer.routePts() : null); /* v10.81 */
+      if (_rb != null) dispH = _rb;
       if (follower) follower.snap(disp, dispH);
       try {
         if (zoomStreet) {
@@ -3359,6 +3398,16 @@
             routeDrawer2 ? routeDrawer2.routePts() : null, Date.now());
           var disp2 = snapDisp2 || _vanIn2;
           var dispH2 = (snapDisp2 && snapDisp2.heading != null) ? snapDisp2.heading : _vanH2;
+          /* v10.81 nose along route segment, never stale north.
+             Driving opposite the line (>120deg at speed) keeps
+             travel heading until reroute lands. */
+          var _rb2 = hkRouteBearing(disp2, (data.route && data.route.length > 1) ? data.route
+            : (searchRoutePts2 || (routeDrawer2 ? routeDrawer2.routePts() : null)));
+          if (_rb2 != null) {
+            var _sp2 = Number(data.speedKmh) || 0;
+            var _dh2 = Math.abs(((_rb2 - Number(dispH2 || 0) + 540) % 360) - 180);
+            if (!(_sp2 > 8 && _dh2 > 120)) dispH2 = _rb2;
+          }
           if(!dot2Shown){ dot2Shown = true; dot2 = makeVan(maps, state.map, disp2, dispH2); if(data.van) dot2.setVan(data.van); }
           follower2.fix(disp2, dispH2, data.speedKmh); /* always track, even inspecting */
           /* v10.33 raw head removed: follower smoothed head only */
