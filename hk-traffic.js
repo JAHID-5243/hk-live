@@ -483,17 +483,26 @@
        only when heading really changes (heat). */
     var cur={lat:pos.lat,lng:pos.lng},target={lat:pos.lat,lng:pos.lng};
     var curH=normalizeHeading(heading||0),targetH=curH,vanSig='',glideTimer=null,lastT=0,lockUp=false;
-    var mark='HK',plate='',iconDeg=null;
+    var mark='HK',plate='',photo='',iconDeg=null;
     function iconFor(deg){
-      var svg=FALLBACK_VAN.replace('>HK<','>'+mark+'<')
-        .replace('<svg ','<svg xmlns="http://www.w3.org/2000/svg" ')
-        .replace('width="40" height="72"','width="80" height="80" viewBox="0 0 80 80"')
-        .replace('viewBox="0 0 42 76"','');
-      /* wrap van centred in 80x80, rotate about centre */
-      svg=svg.replace(/>(<ellipse)/,'><g transform="rotate('+deg+' 40 40) translate(19 2)">$1')
-             .replace('</svg>','</g></svg>');
+      /* v11.04: ONE marker icon 120x120, anchor = van centre
+         (60,44). Van rotates; plate pill BELOW van and driver
+         photo circle BESIDE van (top-right) stay upright.
+         v11.03 used marker label = plate printed OVER the van
+         and dropped the photo entirely. Photo is a data: URI
+         (96px identity photo) so it embeds in the SVG icon. */
+      var inner=FALLBACK_VAN.replace('>HK<','>'+mark+'<')
+        .replace(/<svg[^>]*>/,'').replace('</svg>','');
+      var pw=Math.min(116,Math.max(64,plate.length*7.4+16));
+      var plateSvg=plate?('<g><rect x="'+(60-pw/2)+'" y="84" width="'+pw+'" height="19" rx="4" fill="#ffffff" stroke="#333333" stroke-width="1.6"/>'+
+        '<text x="60" y="98" font-family="system-ui,sans-serif" font-size="11.5" font-weight="800" fill="#111827" text-anchor="middle">'+escA(plate)+'</text></g>'):'';
+      var photoSvg=photo?('<defs><clipPath id="hkpc"><circle cx="90" cy="17" r="13"/></clipPath></defs>'+
+        '<circle cx="90" cy="17" r="14.5" fill="#ffffff"/>'+
+        '<image href="'+escA(photo)+'" x="77" y="4" width="26" height="26" preserveAspectRatio="xMidYMid slice" clip-path="url(#hkpc)"/>'):'';
+      var svg='<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120">'+
+        '<g transform="rotate('+deg+' 60 44) translate(39 6)">'+inner+'</g>'+plateSvg+photoSvg+'</svg>';
       return {url:'data:image/svg+xml;charset=UTF-8,'+encodeURIComponent(svg),
-        scaledSize:new maps.Size(80,80),anchor:new maps.Point(40,40)};
+        scaledSize:new maps.Size(120,120),anchor:new maps.Point(60,44)};
     }
     var marker=new maps.Marker({map:gmap,position:cur,icon:iconFor(0),
       zIndex:9999,optimized:false,clickable:false});
@@ -526,11 +535,13 @@
         if(h!=null&&isFinite(Number(h))){curH=normalizeHeading(h);targetH=curH;}
         if(glideTimer){clearTimeout(glideTimer);glideTimer=null;} lastT=0;draw();}},
       setHeading:function(h){if(h!=null&&isFinite(Number(h))){lockUp=false;targetH=normalizeHeading(h);kick();}},
-      setVan:function(van){if(!van)return;var sig=JSON.stringify([van.car||'',van.mark||'',van.offline?1:0]);
+      setVan:function(van){if(!van)return;var ph=safeImgSrc(van.photo);
+        var sig=JSON.stringify([van.car||'',van.mark||'',van.offline?1:0,ph.length,ph.slice(-24)]);
         if(sig===vanSig)return;vanSig=sig;
         mark=String(van.mark||'HK').replace(/[^A-Za-z0-9]/g,'').slice(0,2).toUpperCase();if(mark!=='JD')mark='HK';
         plate=String(van.car||'').slice(0,40);
-        try{marker.setLabel(plate?{text:plate,color:'#111827',fontSize:'11px',fontWeight:'700',className:'hk-van-marker-label'}:null);}catch(e){}
+        photo=(ph.indexOf('data:image/')===0)?ph:''; /* https cannot embed in SVG-as-img */
+        try{marker.setLabel(null);}catch(e){} /* plate is in icon, below van */
         iconDeg=null;draw();},
       redraw:function(){draw();kick();},
       resume:function(){draw();kick();},
