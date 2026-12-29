@@ -2924,7 +2924,7 @@
       if(!dot2Shown){ try{ dot2.remove(); }catch(e){} }
       var camCur2 = null, camLastT2 = 0, camSent2 = null, camSentH2 = null; /* HEAT */
       var turnZoom2 = makeTurnZoom(state.map, function(){ return follow2; });
-      var vanSnap2 = makeVanSnap(), snapDisp2 = null, lastSpeed2 = null; /* display-only */
+      var vanSnap2 = makeVanSnap(), snapDisp2 = null, lastSpeed2 = null, lastDisp2 = null; /* display-only; v10.80 parent free-map snapped pos */
       var follower2 = makeFollower(function (pos, heading) {
         if (paused2 || document.hidden) return; /* HEAT */
         if (routeDrawer2) routeDrawer2.setHead(pos); /* v10.26 line attached */
@@ -3036,11 +3036,13 @@
           try{ var _fp2=follower2.current(); if(_fp2) camMove(state.map, navAnchor(state.map, container, _fp2, follower2.heading()), follower2.heading()); }catch(e){}
         } }; /* v10.28 +/- zoom: follow stays, van lower-third, map+van keep moving */
       function centerOnDot2(heading, zoomStreet) {
-        snapDisp2 = vanSnap2.fix(lastPos,
-          heading != null ? heading : lastHeading2, lastSpeed2,
+        snapDisp2 = vanSnap2.fix(lastDisp2 || lastPos,
+          (lastDisp2 && lastDisp2.heading != null) ? lastDisp2.heading :
+            (heading != null ? heading : lastHeading2), lastSpeed2,
           routeDrawer2 ? routeDrawer2.routePts() : null, Date.now());
-        var disp2 = snapDisp2 || lastPos;
-        var dispH2 = (snapDisp2 && snapDisp2.heading != null) ? snapDisp2.heading : heading;
+        var disp2 = snapDisp2 || lastDisp2 || lastPos; /* v10.80 on line even if Jam snap cannot fire */
+        var dispH2 = (snapDisp2 && snapDisp2.heading != null) ? snapDisp2.heading :
+          ((lastDisp2 && lastDisp2.heading != null) ? lastDisp2.heading : heading);
         if (dispH2 != null && isFinite(Number(dispH2))) lastHeading2 = normalizeHeading(dispH2);
         follower2.snap(disp2, dispH2);
         try {
@@ -3321,9 +3323,10 @@
                 if (_ad2 < 20 && _ad2 < _offS2 - 10) { _onAlt2 = _ai2; break; }
               }
               if (_onAlt2 >= 0) chooseSearchAlt2(_onAlt2);
-              else if (((searchRoutePts2 && _busyOk2 && searchOffN2 >= 2) ||
-                  (searchRoutePts2 && _busyOk2 && hkRouteOpposite(_cur2, searchPrevPos2, searchRoutePts2))) &&
-                  Date.now() - searchRouteAt2 >= 15000) { /* v10.71 eco: OSRM reroute floor 15s */
+              else if (((searchRoutePts2 && searchOffN2 >= 2) ||
+                  (searchRoutePts2 && hkRouteOpposite(_cur2, searchPrevPos2, searchRoutePts2))) &&
+                  Date.now() - searchRouteAt2 >= ((_offS2 > 50) ? 3000 : 15000) &&
+                  (_offS2 > 50 || _busyOk2)) { /* v10.80 clearly other road: reroute now, no 15s floor; mild off keeps eco */
                 searchOffN2 = 0; drawSearchRoute2();
               }
             }
@@ -3342,14 +3345,25 @@
           if (data.real && !gotRealFix2) { gotRealFix2 = true; firstReal2 = true; }
           lastPos = { lat: lat, lng: lng }; /* raw GPS: ETA/reroute/off-route keep this */
           lastSpeed2 = data.speedKmh;
-          snapDisp2 = vanSnap2.fix(lastPos, data.heading, data.speedKmh,
+          /* v10.80 van snap like free map: parent sends its
+             display-snapped pos + road heading. Jam routePts is
+             trimmed/stale/fallback-null, so Jam-only snap often
+             never fired = van off line, tilted, line behind. */
+          lastDisp2 = (isFinite(Number(data.dispLat)) && isFinite(Number(data.dispLng)))
+            ? { lat: Number(data.dispLat), lng: Number(data.dispLng),
+                heading: (data.dispHeading != null && isFinite(Number(data.dispHeading))) ? Number(data.dispHeading) : null }
+            : null;
+          var _vanIn2 = lastDisp2 || lastPos;
+          var _vanH2 = (lastDisp2 && lastDisp2.heading != null) ? lastDisp2.heading : data.heading;
+          snapDisp2 = vanSnap2.fix(_vanIn2, _vanH2, data.speedKmh,
             routeDrawer2 ? routeDrawer2.routePts() : null, Date.now());
-          var disp2 = snapDisp2 || lastPos;
-          if(!dot2Shown){ dot2Shown = true; dot2 = makeVan(maps, state.map, disp2, (snapDisp2 && snapDisp2.heading != null) ? snapDisp2.heading : data.heading); if(data.van) dot2.setVan(data.van); }
-          follower2.fix(disp2, (snapDisp2 && snapDisp2.heading != null) ? snapDisp2.heading : data.heading, data.speedKmh); /* always track, even inspecting */
+          var disp2 = snapDisp2 || _vanIn2;
+          var dispH2 = (snapDisp2 && snapDisp2.heading != null) ? snapDisp2.heading : _vanH2;
+          if(!dot2Shown){ dot2Shown = true; dot2 = makeVan(maps, state.map, disp2, dispH2); if(data.van) dot2.setVan(data.van); }
+          follower2.fix(disp2, dispH2, data.speedKmh); /* always track, even inspecting */
           /* v10.33 raw head removed: follower smoothed head only */
           if (searchRouteDest2 && !searchRoutePts2) drawSearchRoute2(); /* v10.30 */
-          if (!follow2 && dot2) { dot2.setPosition(disp2); dot2.setHeading((snapDisp2 && snapDisp2.heading != null) ? snapDisp2.heading : data.heading); }
+          if (!follow2 && dot2) { dot2.setPosition(disp2); dot2.setHeading(dispH2); }
           if (!follow2 && routeDrawer2) routeDrawer2.setHead(disp2); /* HEAT: manual head per message, follower off */
           if ((firstReal2 || bigJump2) && !pinPos && !manualPan2) { /* v10.16 manual view never yanked */
             /* v10.6 first real fix / new country: street zoom on
