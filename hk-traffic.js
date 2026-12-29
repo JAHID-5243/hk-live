@@ -1761,7 +1761,7 @@
       routePts: function () { /* active drawn route geometry for display snap only */
         return (!lastFallback && line && lastPts && lastPts.length > 1) ? lastPts : null; },
       count: function () { return stopMarkers.length; },
-      hasLine: function () { return !!line; } };
+      hasLine: function () { return !!(line && line.getMap && line.getMap() && lastPts && lastPts.length > 1); } /* v10.93 line object survives setMap(null): old !!line blocked need-route forever */ };
   }
 
 
@@ -3387,7 +3387,7 @@
             routeDrawer2.update(data.route, data.stops,
               { fallback: !!data.fallback, rerouting: !!data.rerouting, alts: data.alts || [],
                 onAlt: function (ai) { try { parent.postMessage({ type: 'hk-traffic-alt', i: ai }, '*'); } catch (e) {} } });
-          } else if (data.route === null && !searchRouteDest2 && routeDrawer2 && !routeDrawer2.hasLine() && data.stops && data.stops.length && Date.now() - needRouteAt2 > 3000) { needRouteAt2 = Date.now(); try { parent.postMessage({ type: 'hk-traffic-need-route' }, '*'); } catch (e) {} } /* v10.90 route:null but this Jam never got the line */
+          } else if (data.route === null && !searchRouteDest2 && routeDrawer2 && !routeDrawer2.hasLine() && Date.now() - needRouteAt2 > 3000) { needRouteAt2 = Date.now(); try { parent.postMessage({ type: 'hk-traffic-need-route' }, '*'); } catch (e) {} } /* v10.90 route:null but this Jam never got the line */
           else if (!searchRouteDest2 && data.route !== null) { /* v10.88 route:null = unchanged, keep line */
             routeDrawer2.update(data.route, data.stops,
               { fallback: !!data.fallback, clear: !!data.clear, rerouting: !!data.rerouting, alts: data.alts || [],
