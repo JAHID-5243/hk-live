@@ -330,18 +330,21 @@
       HK_MOVING_UNTIL = Date.now() + 4000;
   }
   function hkMoving() { return Date.now() < HK_MOVING_UNTIL; }
-  function hkGlideMs() { /* v10.94 Google-smooth: moving 30fps, hot 20/15fps (was 20/8/6 = stop-go shake on hot phone); parked eco same */
-    if (HK_THERMAL >= 3) return hkMoving() ? 50 : 250; /* v11.01 20fps severe */
-    if (HK_THERMAL >= 2) return hkMoving() ? 33 : 200; /* v11.01 30fps moderate */
-    return hkMoving() ? 33 : 200; /* v11.01 30fps moving: van+camera same cadence (no skip) = smooth, half the render of 60fps = less heat; parked 5fps */
+  function hkGlideMs() { /* v11.05: 20fps normal, 15fps moderate, 10fps severe; parked 5/4/3fps */
+    if (HK_THERMAL >= 3) return hkMoving() ? 125 : 333;
+    if (HK_THERMAL >= 2) return hkMoving() ? 100 : 250;
+    return hkMoving() ? 67 : 200; /* v11.06 heat: 15fps moving glide (was 20), van still interpolated smooth */
   }
   function hkSetThermal(level) {
     var v = Number(level) || 0;
     if (v === HK_THERMAL) return;
     HK_THERMAL = v;
     HK_TRAFFIC_STATES.forEach(function (st) {
-      try { /* v11.00 live jam lines ALWAYS visible: severe-heat layer-off hid them on hot phone (Jahid: jam line dekha jay na). Heat saved elsewhere (light styles/glide/parent route mirror gone). */
-        if (st.trafficOn && !document.hidden && st.visible !== false) st.traffic.setMap(st.map);
+      try {
+        /* Severe thermal state releases the heaviest optional overlay;
+           it is restored automatically after the phone cools. */
+        if (st.trafficOn && !document.hidden && st.visible !== false && HK_THERMAL < 3) st.traffic.setMap(st.map);
+        else st.traffic.setMap(null);
       } catch (e) {}
     });
   }
@@ -430,7 +433,7 @@
     var traffic = new maps.TrafficLayer({ autoRefresh: true }) /* v11.00 Google live jam lines auto-refresh, always visible */;
     var _trafficSetMap = traffic.setMap.bind(traffic);
     traffic.setMap = function (m) { _trafficSetMap(m); }; /* v11.00 never thermal-kill live jam lines */
-    traffic.setMap(document.hidden ? null : gmap); /* HEAT: no layer while hidden */
+    traffic.setMap(document.hidden || HK_THERMAL >= 3 ? null : gmap); /* HEAT: no layer while hidden/severely hot */
     var state = { map: gmap, traffic: traffic, trafficOn: true, buildings: false, mapType: 'default' };
     HK_TRAFFIC_STATES.push(state); /* v10.71 eco: thermal restore registry */
     try {
@@ -438,13 +441,13 @@
          tiles heavy); layers button can still switch manually. */
       /* v8.9: jam red/green lines ALWAYS on when this map opens.
          A saved '0' from an old layers tap hid them forever. */
-      traffic.setMap(document.hidden ? null : gmap); state.trafficOn = true; /* HEAT */
+      traffic.setMap(document.hidden || HK_THERMAL >= 3 ? null : gmap); state.trafficOn = true; /* HEAT */
       try { localStorage.removeItem('hkGoogleTraffic'); } catch (e2) {}
       state.buildings = false; /* v10.82 light: no auto raised buildings */
     } catch (e) {}
     /* v10.7 data: traffic refresh 5-min, visible only; hidden = layer off */
-    var trafficTimer = setInterval(function(){ try{ if(document.hidden||!state.trafficOn||state.visible===false) return; if(traffic.getMap&&traffic.getMap()!==gmap) traffic.setMap(gmap); }catch(e){} }, 60000); /* v11.00 no toggle flicker; autoRefresh keeps lines live, guard only re-attaches */
-    function onTrafficVisChange(){ try{ traffic.setMap((document.hidden||state.visible===false)?null:(state.trafficOn?gmap:null)); }catch(e){} }
+    var trafficTimer = setInterval(function(){ try{ if(document.hidden||HK_THERMAL>=3||!state.trafficOn||state.visible===false) return; if(traffic.getMap&&traffic.getMap()!==gmap) traffic.setMap(gmap); }catch(e){} }, 60000);
+    function onTrafficVisChange(){ try{ traffic.setMap((document.hidden||state.visible===false||HK_THERMAL>=3)?null:(state.trafficOn?gmap:null)); }catch(e){} }
     document.addEventListener('visibilitychange', onTrafficVisChange);
     /* Dead-map teardown (auth failure): no interval/listener may
        keep refreshing a map nobody can use. Idempotent. */
@@ -906,7 +909,7 @@
     if (wps.length < 2) return Promise.resolve(null);
     if (hkHeatOff()) return Promise.resolve(null);
     var _now = Date.now();
-    var _floor = urgent ? 2500 : 15000;
+    var _floor = urgent ? 1200 : 15000; /* v11.06 other-road reroute starts sooner */
     var _wait = Math.max(HK_OSRM_LAST + _floor - _now,
       urgent ? 0 : HK_OSRM_BACKOFF_UNTIL - _now, 0);
     if (_wait > 0) return new Promise(function (res) {
@@ -917,7 +920,7 @@
       wps.map(function (q) { return q.lng + ',' + q.lat; }).join(';') +
       '?overview=full&geometries=geojson&steps=false' +
       (wantAlts && wps.length === 2 ? '&alternatives=2' : '');
-    return hkFetchJson(url, null, 12000).then(function (j) {
+    return hkFetchJson(url, null, 7000).then(function (j) { /* v11.06 stale OSRM must not block reroute queue 12s */
       var c = j && j.routes && j.routes[0] && j.routes[0].geometry &&
         j.routes[0].geometry.coordinates;
       if (!c || c.length < 2) { HK_OSRM_BACKOFF_UNTIL = Date.now() + 5000; return null; }
@@ -925,8 +928,32 @@
         return { min: Math.max(1, Math.round(r.duration / 60)),
                  pts: ((r.geometry && r.geometry.coordinates) || []).map(function (q) { return { lat: q[1], lng: q[0] }; }) };
       }).filter(function (a) { return a.pts.length > 1; });
-      return { pts: c.map(function (q) { return { lat: q[1], lng: q[0] }; }),
+      var _main = { pts: c.map(function (q) { return { lat: q[1], lng: q[0] }; }),
                min: Math.max(1, Math.round(j.routes[0].duration / 60)), alts: _alts, fallback: false };
+      if (wantAlts && wps.length > 2 && !_alts.length) {
+        /* v11.06 multi-stop delivery had NO alternates (OSRM
+           alternatives only for 2 coords): fetch first-leg
+           alternates origin->stop1, splice main tail after stop1. */
+        var _au = 'https://router.project-osrm.org/route/v1/driving/' +
+          wps[0].lng + ',' + wps[0].lat + ';' + wps[1].lng + ',' + wps[1].lat +
+          '?overview=full&geometries=geojson&steps=false&alternatives=2';
+        return hkFetchJson(_au, null, 7000).then(function (aj) {
+          var _tail = _main.pts, _bd = Infinity, _bi = 0;
+          for (var _ti = 0; _ti < _main.pts.length; _ti++) {
+            var _td = hkDistToRouteM(wps[1], [_main.pts[_ti]]);
+            if (_td < _bd) { _bd = _td; _bi = _ti; }
+          }
+          _tail = _main.pts.slice(_bi + 1);
+          _main.alts = ((aj && aj.routes) || []).slice(1, 3).map(function (r) {
+            var _ap = ((r.geometry && r.geometry.coordinates) || []).map(function (q) { return { lat: q[1], lng: q[0] }; });
+            return { min: Math.max(1, Math.round(r.duration / 60)) +
+                           Math.max(0, _main.min - Math.round(((aj.routes[0] || {}).duration || 0) / 60)),
+                     pts: _ap.concat(_tail) };
+          }).filter(function (a) { return a.pts.length > 1; });
+          return _main;
+        }).catch(function () { return _main; });
+      }
+      return _main;
     }).catch(function () { HK_OSRM_BACKOFF_UNTIL = Date.now() + 5000; return null; });
   }
   function hkSearchRouteLine(from, to) {
@@ -943,7 +970,7 @@
     if (!o.hasDest) return 'clear';
     if (!o.hasPts) return o.busy ? 'queue' : 'fetch';
     if (o.destChanged) return o.busy ? 'queue' : 'fetch';
-    if ((o.offM > 25 || o.opposite) && o.speedKmh > 3)
+    if ((o.offM > 18 || o.opposite) && o.speedKmh > 3) /* v11.06 parallel/other road ~20m away never rerouted at 25 */
       return o.busy ? 'queue' : 'fetch';
     return 'hold';
   }
@@ -1051,6 +1078,42 @@
   function hkParseDur(v) {
     var n = parseFloat(String(v == null ? '' : v).replace(/s$/, ''));
     return isFinite(n) && n > 0 ? n : 0;
+  }
+
+  /* v11.10 Free-map traffic time: same Google Routes traffic
+     duration as the Jam badge, for the driver app base (free)
+     map via the hidden places bridge. Same quota guards as
+     Jam: cache 4 min, floor 45s, denied backoff. Time only —
+     no map load, no extra heat. */
+  var hkTtCache={}, hkTtLastAt=0, hkTtDeniedUntil=0, hkTtBusy=false;
+  function hkTrafficTime(origin,dest){
+    if(!keyReady()||typeof fetch!=='function')return Promise.resolve(null);
+    if(!origin||!dest||!isFinite(Number(origin.lat))||!isFinite(Number(dest.lat)))return Promise.resolve(null);
+    origin={lat:Number(origin.lat),lng:Number(origin.lng)}; dest={lat:Number(dest.lat),lng:Number(dest.lng)};
+    var ck=origin.lat.toFixed(3)+','+origin.lng.toFixed(3)+'>'+dest.lat.toFixed(4)+','+dest.lng.toFixed(4);
+    var hit=hkTtCache[ck], now=Date.now();
+    if(hit&&now-hit.at<240000)return Promise.resolve(hit.res);
+    if(hkTtBusy||now<hkTtDeniedUntil||now-hkTtLastAt<45000)return Promise.resolve(hit?hit.res:null);
+    hkTtBusy=true; hkTtLastAt=now;
+    var rbody={origin:{location:{latLng:{latitude:origin.lat,longitude:origin.lng}}},
+      destination:{location:{latLng:{latitude:dest.lat,longitude:dest.lng}}},
+      travelMode:'DRIVE',routingPreference:'TRAFFIC_AWARE',computeAlternativeRoutes:false,
+      departureTime:new Date(Date.now()+120000).toISOString(),units:'METRIC'};
+    return hkFetchJson('https://routes.googleapis.com/directions/v2:computeRoutes',{
+      method:'POST',headers:{'Content-Type':'application/json','X-Goog-Api-Key':GOOGLE_MAPS_KEY,
+        'X-Goog-FieldMask':'routes.duration,routes.staticDuration,routes.distanceMeters'},
+      body:JSON.stringify(rbody)},8000).then(function(j){
+      hkTtBusy=false;
+      var r=j&&j.routes&&j.routes[0]; var total=hkParseDur(r&&r.duration);
+      if(!(total>0)){hkTtDeniedUntil=Date.now()+300000;return null;}
+      var normal=hkParseDur(r&&r.staticDuration); if(!(normal>0))normal=total;
+      var delay=Math.max(0,Math.round((total-normal)/60));
+      var res={totalMin:Math.max(1,Math.round(total/60)),delayMin:delay,
+        text:delay>=2?tt('jamPlus',{d:delay,t:hkFmtMin(total)}):tt('noJam',{t:hkFmtMin(total)})};
+      hkTtCache[ck]={at:Date.now(),res:res};
+      var ks=Object.keys(hkTtCache); if(ks.length>20)delete hkTtCache[ks[0]];
+      return res;
+    }).catch(function(){hkTtBusy=false;hkTtDeniedUntil=Date.now()+600000;return null;});
   }
   function makeJamTime(parent, getCustomerEta, onTraffic) {
     var el = document.createElement('div');
@@ -1365,6 +1428,7 @@
     var line = null, casing = null, stopMarkers = [], lastSig = '', lastPts = null, lastStopsSig = ''; /* v10.33 */
     var headPos = null, headIn = false, headAt = 0, headFloor = null, headApplied = null; /* v10.46 */ /* v10.45 furthest van progress: line never behind it */
     var emptySince = 0; /* v10.54 empty route (weak signal/replan) holds last line */
+    var _travX = 0, _travY = 0, _travAnchor = null; /* v11.09 van travel direction for behind sweep */
     var lastFallback = false; /* display snap: straight fallback line is not road geometry */
     /* v10.26 line head = smoothed van pos, updated every frame:
        line never torn/behind/side of the van. */
@@ -1497,6 +1561,48 @@
             var _dl = Math.hypot(_dirX, _dirY);
             if (_dl > 0) { _dirX /= _dl; _dirY /= _dl; } else { _dirX = 0; _dirY = 0; }
           }
+          /* v11.09 Jahid: Jam line behind van comes and goes,
+             stuck a while then clears (interchange/ramp shots).
+             The sweep above only had a direction when the head
+             projection was near (prog<=300 or seg<=2); after a
+             reroute redraw / far projection _dir stayed 0 and the
+             segment test breaks where the route curves back
+             (ramp/loop), so passed points stayed behind the van
+             until the projection caught up. Fix ONLY this: also
+             sweep consecutive points behind the van along its
+             own travel direction, but only while travel still
+             points along the route ahead (never in reverse, so
+             a U-turn/reverse can never eat the ahead line). */
+          if (!_travAnchor) _travAnchor = { lat: headPos.lat, lng: headPos.lng };
+          else {
+            var _tdy = (headPos.lat - _travAnchor.lat) * 111320;
+            var _tdx = (headPos.lng - _travAnchor.lng) * 111320 * Math.cos(headPos.lat * Math.PI / 180);
+            var _tdl = Math.hypot(_tdx, _tdy);
+            if (_tdl >= 8) {
+              var _nx = _tdx / _tdl, _ny = _tdy / _tdl;
+              if (_travX || _travY) { _nx = _travX * 0.5 + _nx * 0.5; _ny = _travY * 0.5 + _ny * 0.5;
+                var _nl = Math.hypot(_nx, _ny); if (_nl > 0) { _nx /= _nl; _ny /= _nl; } }
+              _travX = _nx; _travY = _ny;
+              _travAnchor = { lat: headPos.lat, lng: headPos.lng };
+            }
+          }
+          var _travOk = false;
+          if (_travX || _travY) {
+            var _far = null, _cumF = 0;
+            for (var _fi = drop + 1; _fi < arr.length && _cumF < 800; _fi++) {
+              var _fplane0 = (arr[_fi].lng - headPos.lng) * 111320 * Math.cos(headPos.lat * Math.PI / 180) * _travX +
+                (arr[_fi].lat - headPos.lat) * 111320 * _travY;
+              if (_fplane0 > 25) { _far = arr[_fi]; break; } /* first truly ahead point, past any behind cluster */
+              if (_fi + 1 < arr.length) _cumF += Math.hypot((arr[_fi + 1].lng - arr[_fi].lng) * 111320 * Math.cos(arr[_fi].lat * Math.PI / 180),
+                (arr[_fi + 1].lat - arr[_fi].lat) * 111320);
+            }
+            if (_far) {
+              var _fdy2 = (_far.lat - headPos.lat) * 111320;
+              var _fdx2 = (_far.lng - headPos.lng) * 111320 * Math.cos(headPos.lat * Math.PI / 180);
+              var _fdl = Math.hypot(_fdx2, _fdy2);
+              _travOk = _fdl > 20 && ((_fdx2 / _fdl) * _travX + (_fdy2 / _fdl) * _travY) > 0.3;
+            }
+          }
           while (drop + 2 < arr.length) {
             var _bp = arr[drop + 1], _bn = arr[drop + 2];
             var _bdy = (headPos.lat - _bp.lat) * 111320;
@@ -1505,18 +1611,24 @@
             var _bex = (_bn.lng - _bp.lng) * 111320 * Math.cos(_bp.lat * Math.PI / 180);
             var _behindPlane = (_dirX || _dirY) && ((_bp.lng - headPos.lng) * 111320 * Math.cos(headPos.lat * Math.PI / 180) * _dirX +
               (_bp.lat - headPos.lat) * 111320 * _dirY) < -2;
-            if (Math.hypot(_bdx, _bdy) > 5 && (_behindPlane || (_bdx * _bex + _bdy * _bey) > 0)) drop++;
+            var _behindTrav = _travOk && Math.hypot(_bdx, _bdy) < 500 &&
+              ((_bp.lng - headPos.lng) * 111320 * Math.cos(headPos.lat * Math.PI / 180) * _travX +
+              (_bp.lat - headPos.lat) * 111320 * _travY) < -3;
+            if (Math.hypot(_bdx, _bdy) > 5 && (_behindPlane || _behindTrav || (_bdx * _bex + _bdy * _bey) > 0)) drop++;
             else break;
           }
         }
         /* v10.97 line behind van: if the first kept point still
            lies behind the van along route direction, drop it too
            (segment head hp replaces it, no behind spur). */
-        try{ if((_dirX || _dirY) && drop + 1 < arr.length){
+        try{ if(drop + 1 < arr.length){
           var _fp = arr[drop + 1];
-          var _fplane = (_fp.lng - headPos.lng) * 111320 * Math.cos(headPos.lat * Math.PI / 180) * _dirX +
-            (_fp.lat - headPos.lat) * 111320 * _dirY;
-          if(_fplane < -2) drop++;
+          var _fplane = (_dirX || _dirY) ? ((_fp.lng - headPos.lng) * 111320 * Math.cos(headPos.lat * Math.PI / 180) * _dirX +
+            (_fp.lat - headPos.lat) * 111320 * _dirY) : 0;
+          var _fplaneT = (typeof _travOk !== 'undefined' && _travOk) ?
+            ((_fp.lng - headPos.lng) * 111320 * Math.cos(headPos.lat * Math.PI / 180) * _travX +
+            (_fp.lat - headPos.lat) * 111320 * _travY) : 0;
+          if(_fplane < -2 || _fplaneT < -3) drop++;
         } }catch(e){}
         var hp = (maps.LatLng) ? new maps.LatLng(hpPos.lat, hpPos.lng) : hpPos;
         [casing, line].forEach(function (pl) {
@@ -1543,17 +1655,31 @@
       }
       return pts;
     }
+    var _headAt = 0, _headGuard = null, _headFlush = null;
     function setHead(pos) {
       if (!pos || !isFinite(pos.lat) || !isFinite(pos.lng)) return;
-      /* v10.33 line shake: 90ms throttle made head jump ~11x/s
-         while van glides every frame. Follow every frame;
-         skip only sub-0.3m jitter. */
-      if (headPos) {
-        var _dy = (pos.lat - headPos.lat) * 111320;
-        var _dx = (pos.lng - headPos.lng) * 111320 * Math.cos(pos.lat * Math.PI / 180);
-        if (Math.hypot(_dx, _dy) < 2.5) return; /* v11.01 setAt redraws whole polyline/frame = jank/shake; 2.5m head lag hidden under van */
-      }
+      /* v11.07 line BEHIND van (Jahid screenshots): v11.06 cap
+         refreshed headPos on throttled frames, then the 2.5m
+         guard measured only one glide frame of travel (~1-2m)
+         and returned EVERY time = applyHead never ran while
+         driving, line head stuck behind, growing. Guard now
+         measures from the last APPLIED head, cap stays 10/s,
+         and a flush timer lands the final head when van stops. */
       headPos = { lat: pos.lat, lng: pos.lng };
+      var _nowH = Date.now();
+      if (_nowH - _headAt < 100) {
+        if (!_headFlush) _headFlush = setTimeout(function () {
+          _headFlush = null; if (headPos) setHead(headPos);
+        }, 110);
+        return;
+      }
+      if (_headGuard) {
+        var _dy = (pos.lat - _headGuard.lat) * 111320;
+        var _dx = (pos.lng - _headGuard.lng) * 111320 * Math.cos(pos.lat * Math.PI / 180);
+        if (Math.hypot(_dx, _dy) < 2.5) return; /* v11.01 jitter skip, from applied head */
+      }
+      _headAt = _nowH;
+      _headGuard = { lat: pos.lat, lng: pos.lng };
       applyHead();
     }
     function clean(pts) {
@@ -1903,14 +2029,25 @@
       var steps = Math.max(1, Math.ceil(dt / 0.1)), h = dt / steps, rate = 0;
       for (var si = 0; si < steps; si++) {
         var ageRaw = Math.max(0, (now - (steps - si - 1) * h * 1000 - lastFixT) / 1000);
-        var effAge = ageRaw <= 2.8 ? ageRaw : 2.8 + 1.8 * (1 - Math.exp(-(ageRaw - 2.8) / 1.8));
-        var speedFactor = ageRaw <= 2.8 ? 1 : Math.exp(-(ageRaw - 2.8) / 1.8);
-        var targetS = Math.max(0, Math.min(total, sFix + dir * speedMs * (effAge + 1.2))); /* v10.96 +0.9s lead cancels fix-filter lag, van at real place */
+        var effAge = ageRaw <= 1.2 ? ageRaw : 1.2 + 0.6 * (1 - Math.exp(-(ageRaw - 1.2) / 0.6));
+        var speedFactor = ageRaw <= 1.2 ? 1 : Math.exp(-(ageRaw - 1.2) / 0.6);
+        /* v11.06 Jahid: van ran far ahead of live location, re-entry
+           correct then drifted ahead again. Prediction horizon was
+           effAge(up to 4.6s)+1.2s lead at full speed, and no-reverse
+           rate floor kept the overshoot. Cap horizon ~1.8s+0.3 lead,
+           hard-clamp display arc to fix + speed*2s (max +60m). */
+        var targetS = Math.max(0, Math.min(total, sFix + dir * speedMs * (effAge + 0.3)));
+        var _aheadCap = sFix + dir * Math.min(60, speedMs * 2 + 10);
+        if (dir >= 0) targetS = Math.min(targetS, _aheadCap); else targetS = Math.max(targetS, _aheadCap);
         var err = targetS - sDisp;
         var maxCorr = Math.max(2.5, Math.min(6, speedMs * 0.35 + 1.5)); /* v10.99 cap 1.8 = van crawled slow after turn/reroute, real speed never reached */
         rate = dir * speedMs * speedFactor +
           Math.max(-maxCorr, Math.min(maxCorr, err / 0.9)); /* v10.99 */
-        if (dir >= 0) rate = Math.max(rate, -2.5); else rate = Math.min(rate, 2.5); /* no visible reverse */
+        /* v11.06 far ahead of target: van waits (rate->0) for real
+           GPS to catch up instead of holding overshoot; small err
+           keeps old no-visible-reverse floor. */
+        if (dir >= 0) rate = Math.max(rate, err < -25 ? 0 : -2.5);
+        else rate = Math.min(rate, err > 25 ? 0 : 2.5);
         sDisp = Math.max(0, Math.min(total, sDisp + rate * h));
       }
       if ((sDisp <= 0 && rate < 0) || (sDisp >= total && rate > 0)) rate = 0;
@@ -1960,14 +2097,15 @@
           reset(); lastRaw = rawC; lastRawT = now; return null;
         }
         var effKmh;
-        var _moveKmh = (dtRaw >= 0.4 && lastRaw) ? Math.min(160, rawJump / dtRaw * 3.6) : null; /* v10.94 */
+        var _moveKmh = (dtRaw >= 1.0 && lastRaw) ? Math.min(160, rawJump / dtRaw * 3.6) : null; /* v11.06 burst fixes inflated speed -> prediction overshoot */
         if (givenKmh != null) effKmh = givenKmh;
         else if (prevSFix != null && dtRaw >= 0.4 && !geomChanged)
           effKmh = Math.min(160, Math.abs(pr.s - prevSFix) / dtRaw * 3.6);
         else effKmh = lastEffKmh;
         /* v10.94 speed pill lags/reads 0 while driving (screenshots):
            real movement wins, else anchor froze van then jump = stop-go */
-        if (_moveKmh != null && _moveKmh > effKmh) effKmh = _moveKmh;
+        if (_moveKmh != null && _moveKmh > effKmh)
+          effKmh = (givenKmh != null && givenKmh > 3) ? Math.min(_moveKmh, givenKmh * 1.6 + 20) : _moveKmh; /* v11.06 */
         lastEffKmh = effKmh;
         if (active && !geomChanged && predictedS != null &&
             Math.abs(pr.s - predictedS) > 150 && rawJump > 100 && dtRaw > 0 && dtRaw < 4) {
@@ -2067,12 +2205,12 @@
       var now = Date.now();
       var dt = lastT ? Math.min(250, Math.max(1, now - lastT)) : 100; lastT = now;
       var ageRaw = Math.max((Date.now() - lastFixT) / 1000, 0);
-      var age = ageRaw <= 3.5 ? ageRaw : 3.5 + 1.8 * (1 - Math.exp(-(ageRaw - 3.5) / 1.8)); /* v10.84 full-velocity prediction through 1s-fix gaps + delays; soft only after 3.5s */
-      var dAge = ageRaw <= 3.5 ? 1 : Math.exp(-(ageRaw - 3.5) / 1.8); /* v10.84 */ /* predicted-point speed factor */
+      var age = ageRaw <= 1.2 ? ageRaw : 1.2 + 0.6 * (1 - Math.exp(-(ageRaw - 1.2) / 0.6)); /* v11.06 prediction cap: van must not run ahead of live fix */
+      var dAge = ageRaw <= 1.2 ? 1 : Math.exp(-(ageRaw - 1.2) / 0.6);
       var snap = null;
       try { snap = snapFn ? snapFn(now) : null; } catch (e) {}
       var pred = (snap && snap.pos) ? snap.pos :
-        { lat: target.lat + vel.lat * (age + 0.25), lng: target.lng + vel.lng * (age + 0.25) }; /* v10.87 +250ms lead: parent fix arrives old, van matches real place like Google */
+        { lat: target.lat + vel.lat * (age + 0.1), lng: target.lng + vel.lng * (age + 0.1) }; /* v11.06 lead cut */
       var velEffLat = (snap && snap.vel) ? snap.vel.lat : vel.lat * dAge;
       var velEffLng = (snap && snap.vel) ? snap.vel.lng : vel.lng * dAge;
       snapOwnsHeading = !!(snap && snap.pos);
@@ -3181,7 +3319,7 @@
         if (engBusy2) { engQueued2 = true; return; }
         engBusy2 = true;
         var seq = ++engSeq2, origin = { lat: lastPos.lat, lng: lastPos.lng };
-        hkOsrmRoute([origin].concat(undone), undone.length === 1, !!engPts2)
+        hkOsrmRoute([origin].concat(undone), true, !!engPts2) /* v11.06 alternates also multi-stop */
           .then(function (r) {
             engBusy2 = false;
             if (seq !== engSeq2) return;
@@ -3741,7 +3879,7 @@
     return standalonePromise;
   }
 
-  window.HKTraffic = { attach: attach, standalone: standalone, placesSearch: hkGooglePlaces, _engDecide: hkEngDecide, _osrmRoute: hkOsrmRoute,
+  window.HKTraffic = { attach: attach, standalone: standalone, placesSearch: hkGooglePlaces, trafficTime: hkTrafficTime, _engDecide: hkEngDecide, _osrmRoute: hkOsrmRoute,
     clearSharedCache: function () { HK_SHARED_CACHE = []; HK_SHARED_AT = 0;
       try { localStorage.removeItem('hk_shared_places_v1'); } catch (e) {}
       try { localStorage.removeItem('hk_recent_places'); } catch (e) {}
